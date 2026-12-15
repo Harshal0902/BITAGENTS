@@ -1,3 +1,4 @@
+0_aomi_test
 node_modules
 .next
 dist
@@ -5,6 +6,7 @@ dist
 .data
 .env
 .env.local
+.aomi-wallet-sessions.json
 *.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
@@ -12,6 +14,7 @@ yarn-error.log*
 pnpm-debug.log*
 venv
 temp
+target
 __pycache__
 dca_plans.json
 user_deposits.json

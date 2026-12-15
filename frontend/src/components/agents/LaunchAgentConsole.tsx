@@ -1,674 +1,419 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Check } from "lucide-react";
 import Link from "next/link";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import { Panel } from "@/components/AppShell";
-import { AgentCard } from "@/components/agents/AgentCard";
-import { useKickstartWalletAuth } from "@/hooks/useKickstartWalletAuth";
-import { explorerUrlForSignature } from "@/lib/dcaActionResults";
-import {
-  fetchLaunchConfig,
-  fetchLaunchedAgent,
-  launchAgent,
-  listLaunchedAgents,
-  updateLaunchedAgent,
-  type LaunchConfig,
-  type LaunchedAgent,
-} from "@/lib/launchAgentClient";
-import { LAUNCH_COST_SOL, LAUNCH_MODULES, type LaunchModule } from "@/lib/launchAgentModules";
-import { buildLaunchPreviewAgent } from "@/lib/launchMarketplace";
 
-const CATEGORY_LABEL: Record<LaunchModule["category"], string> = {
-  data: "Data & research",
-  wallet: "Wallet",
-  trading: "Trading",
-  infra: "Infrastructure",
+type ChatTurn = {
+  id: string;
+  role: "you" | "builder";
+  content: string;
 };
 
-export function LaunchAgentConsole({ editId }: { editId?: string }) {
-  const { connection } = useConnection();
-  const { publicKey, connected, sendTransaction } = useWallet();
-  const { token, busy: authBusy, error: authError, isAuthenticated } = useKickstartWalletAuth();
+type BuildStepStatus = "done" | "active" | "pending";
 
-  const [config, setConfig] = useState<LaunchConfig | null>(null);
-  const [agents, setAgents] = useState<LaunchedAgent[]>([]);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [task, setTask] = useState("");
-  const [visibility, setVisibility] = useState<"public" | "private">("private");
-  const [pricePerMonth, setPricePerMonth] = useState("");
-  const [selectedModules, setSelectedModules] = useState<string[]>([]);
-  const [launchBusy, setLaunchBusy] = useState(false);
-  const [launchPhase, setLaunchPhase] = useState<string | null>(null);
-  const [launchError, setLaunchError] = useState<string | null>(null);
-  const [launchSuccess, setLaunchSuccess] = useState<string | null>(null);
-  const [lastTx, setLastTx] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(editId?.trim() || null);
+type BuildStep = {
+  id: string;
+  label: string;
+  tag?: string;
+  meta: string;
+  status: BuildStepStatus;
+};
 
-  const feeSol = typeof config?.fee_sol === "number" ? config.fee_sol : LAUNCH_COST_SOL;
-  const feeFree =
-    config?.mode === "development" ||
-    config?.payment_required === false ||
-    feeSol <= 0;
-  const feeWallet = config?.fee_wallet ?? null;
-  const cluster = config?.cluster;
+const INITIAL_TURNS: ChatTurn[] = [
+  {
+    id: "u1",
+    role: "you",
+    content:
+      "Watch NVIDIA. If it drops 10% in a day, short Mag 7 for $200 each. Cover when NVDA is up 2% from that drop. Cap me at $500 in market.",
+  },
+  {
+    id: "a1",
+    role: "builder",
+    content:
+      "Mapped to signal_basket: short Mag 7 when NVDA 1d change ≤ -10%, reverse when ≥ +2% from entry. Size $200/name, max $500 exposure. How often should I check?",
+  },
+  {
+    id: "u2",
+    role: "you",
+    content: "Every 15 minutes.",
+  },
+];
 
-  const modulesByCategory = useMemo(() => {
-    const groups: Record<LaunchModule["category"], LaunchModule[]> = {
-      data: [],
-      wallet: [],
-      trading: [],
-      infra: [],
-    };
-    for (const mod of LAUNCH_MODULES) {
-      groups[mod.category].push(mod);
-    }
-    return groups;
-  }, []);
+const SUGGESTIONS = ["Add a daily loss limit", "Paper trade first", "Explain the fees"];
 
-  const previewAgent = useMemo(
-    () =>
-      buildLaunchPreviewAgent({
-        name,
-        description,
-        task,
-        visibility,
-        pricePerMonth,
-      }),
-    [name, description, task, visibility, pricePerMonth]
-  );
+const STRATEGY_ROWS: Array<[string, string]> = [
+  ["Trigger", "NVDAx 1d change"],
+  ["Short when", "≤ -10%"],
+  ["Long when", "≥ +2%"],
+  ["Basket", "7 names, equal weight"],
+  ["Size", "$200 per entry"],
+  ["Exit", "TP 12% · SL 6%"],
+  ["Check", "every 15 min"],
+];
 
-  const selectedModuleNames = useMemo(
-    () =>
-      LAUNCH_MODULES.filter((m) => selectedModules.includes(m.id)).map((m) => m.name),
-    [selectedModules]
-  );
+const LIMIT_ROWS: Array<[string, string]> = [
+  ["Max in market", "$500"],
+  ["Programs", "Jupiter, Jupiter Perps"],
+  ["Withdraw to", "6VZb…ChfeV"],
+];
 
-  useEffect(() => {
-    void fetchLaunchConfig().then(setConfig);
-  }, []);
+const INITIAL_BUILD_STEPS: BuildStep[] = [
+  {
+    id: "check",
+    label: "Strategy checked against",
+    tag: "signal_basket@1",
+    meta: "0.4s",
+    status: "done",
+  },
+  {
+    id: "dry-run",
+    label: "Dry run on the last 30 days",
+    meta: "3 entries, 0 limit breaches",
+    status: "done",
+  },
+  {
+    id: "source",
+    label: "Agent source generated and committed",
+    meta: "bitagents-apps@9c1e7a2",
+    status: "done",
+  },
+  {
+    id: "compile",
+    label: "Compiling the agent",
+    meta: "usually 3 to 6 min",
+    status: "active",
+  },
+  {
+    id: "aomi",
+    label: "Going live on Aomi",
+    meta: "",
+    status: "pending",
+  },
+  {
+    id: "wallet",
+    label: "Creating your agent wallet",
+    meta: "",
+    status: "pending",
+  },
+];
 
-  useEffect(() => {
-    if (!token || !editingId) return;
-    void fetchLaunchedAgent(editingId, token)
-      .then(({ agent }) => {
-        setName(agent.name);
-        setDescription(agent.description);
-        setTask(agent.task);
-        setVisibility(agent.visibility);
-        setPricePerMonth(
-          agent.price_per_month_sol != null ? String(agent.price_per_month_sol) : ""
-        );
-        setSelectedModules(agent.modules);
-      })
-      .catch((err) => {
-        setLaunchError(err instanceof Error ? err.message : "Failed to load agent");
-      });
-  }, [token, editingId]);
+function formatElapsed(totalSeconds: number) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+}
 
-  useEffect(() => {
-    if (!token) {
-      setAgents([]);
-      return;
-    }
-    void listLaunchedAgents(token)
-      .then(setAgents)
-      .catch(() => setAgents([]));
-  }, [token]);
-
-  function toggleModule(id: string) {
-    setSelectedModules((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+function BuildStepIcon({ status }: { status: BuildStepStatus }) {
+  if (status === "done") {
+    return (
+      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center text-signal">
+        <Check size={16} strokeWidth={2.5} />
+      </span>
     );
   }
-
-  async function refreshAgents(authToken: string) {
-    try {
-      setAgents(await listLaunchedAgents(authToken));
-    } catch {
-      /* ignore list refresh errors after a successful launch */
-    }
+  if (status === "active") {
+    return (
+      <span className="mt-1.5 flex h-5 w-5 shrink-0 items-start justify-center">
+        <span className="mt-1 h-2.5 w-2.5 animate-pulse rounded-full bg-signal" />
+      </span>
+    );
   }
+  return (
+    <span className="mt-1.5 flex h-5 w-5 shrink-0 items-start justify-center">
+      <span className="mt-1 h-3.5 w-3.5 rounded-full border border-muted-foreground/50" />
+    </span>
+  );
+}
 
-  async function onLaunch(e: FormEvent) {
-    e.preventDefault();
-    setLaunchError(null);
-    setLaunchSuccess(null);
-    setLastTx(null);
+function BuildingProgress({ agentName }: { agentName: string }) {
+  const [elapsed, setElapsed] = useState(0);
+  const [steps, setSteps] = useState<BuildStep[]>(INITIAL_BUILD_STEPS);
 
-    if (!connected || !publicKey) {
-      setLaunchError("Connect your wallet first.");
-      return;
-    }
-    if (!isAuthenticated || !token) {
-      setLaunchError("Approve the wallet sign-in message before launching.");
-      return;
-    }
-    if (!name.trim()) {
-      setLaunchError("Agent name is required.");
-      return;
-    }
-    if (!task.trim()) {
-      setLaunchError("Describe what the agent can do in Agent task.");
-      return;
-    }
-    if (selectedModules.length === 0) {
-      setLaunchError("Select at least one module.");
-      return;
-    }
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      setElapsed((value) => value + 1);
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, []);
 
-    let monthlyPrice: number | null = null;
-    if (visibility === "public") {
-      const parsed = Number(pricePerMonth);
-      if (!Number.isFinite(parsed) || parsed <= 0) {
-        setLaunchError("Public agents need a price per month greater than 0 SOL.");
-        return;
-      }
-      monthlyPrice = parsed;
-    }
-
-    setLaunchBusy(true);
-
-    try {
-      if (editingId) {
-        setLaunchPhase("Saving changes…");
-        const result = await updateLaunchedAgent(
-          editingId,
-          {
-            name: name.trim(),
-            description: description.trim(),
-            task: task.trim(),
-            modules: selectedModules,
-            visibility,
-            price_per_month_sol: monthlyPrice,
-          },
-          token
-        );
-        setLaunchSuccess(result.message ?? `Agent "${name.trim()}" relaunched.`);
-        await refreshAgents(token);
-        return;
-      }
-
-      const latest = (await fetchLaunchConfig()) ?? config;
-      const latestFee =
-        typeof latest?.fee_sol === "number" ? latest.fee_sol : LAUNCH_COST_SOL;
-      const skipPayment =
-        latest?.mode === "development" ||
-        latest?.payment_required === false ||
-        latestFee <= 0;
-      const latestFeeWallet = latest?.fee_wallet ?? feeWallet;
-
-      let signature = "";
-      if (!skipPayment) {
-        if (!latestFeeWallet) {
-          throw new Error(
-            "Launch fee wallet is not configured on the API. Set LAUNCH_FEE_WALLET (or TREASURY_PUBLIC_KEY)."
-          );
-        }
-        setLaunchPhase("Preparing transaction…");
-        const feePk = new PublicKey(latestFeeWallet);
-        const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-        const tx = new Transaction().add(
-          SystemProgram.transfer({
-            fromPubkey: publicKey,
-            toPubkey: feePk,
-            lamports: Math.round(latestFee * LAMPORTS_PER_SOL),
+  useEffect(() => {
+    const timers = [
+      window.setTimeout(() => {
+        setSteps((current) =>
+          current.map((step) => {
+            if (step.id === "compile") {
+              return { ...step, status: "done", meta: "4m 12s" };
+            }
+            if (step.id === "aomi") {
+              return { ...step, status: "active", meta: "publishing" };
+            }
+            return step;
           })
         );
-        tx.recentBlockhash = blockhash;
-        tx.feePayer = publicKey;
-
-        setLaunchPhase("Approve in wallet…");
-        signature = await sendTransaction(tx, connection);
-        setLastTx(signature);
-
-        setLaunchPhase("Confirming on-chain…");
-        await connection.confirmTransaction(
-          { signature, blockhash, lastValidBlockHeight },
-          "confirmed"
+      }, 8000),
+      window.setTimeout(() => {
+        setSteps((current) =>
+          current.map((step) => {
+            if (step.id === "aomi") {
+              return { ...step, status: "done", meta: "live" };
+            }
+            if (step.id === "wallet") {
+              return { ...step, status: "active", meta: "provisioning" };
+            }
+            return step;
+          })
         );
-        setLaunchPhase("Verifying fee and saving agent…");
-      } else {
-        setLaunchPhase("Saving agent…");
-      }
+      }, 14000),
+      window.setTimeout(() => {
+        setSteps((current) =>
+          current.map((step) =>
+            step.id === "wallet"
+              ? { ...step, status: "done", meta: "ready" }
+              : step
+          )
+        );
+      }, 18000),
+    ];
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+    };
+  }, []);
 
-      const result = await launchAgent(
-        {
-          name: name.trim(),
-          description: description.trim(),
-          task: task.trim(),
-          modules: selectedModules,
-          signature,
-          visibility,
-          price_per_month_sol: monthlyPrice,
-        },
-        token
-      );
-
-      setLaunchSuccess(result.message ?? `Agent "${name.trim()}" launched.`);
-      setName("");
-      setDescription("");
-      setTask("");
-      setVisibility("private");
-      setPricePerMonth("");
-      setSelectedModules([]);
-      await refreshAgents(token);
-    } catch (err) {
-      setLaunchError(err instanceof Error ? err.message : "Launch failed");
-    } finally {
-      setLaunchBusy(false);
-      setLaunchPhase(null);
-    }
-  }
-
-  const canSubmit = !launchBusy;
+  const complete = useMemo(
+    () => steps.every((step) => step.status === "done"),
+    [steps]
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="border border-grid bg-surface/40 px-4 py-4">
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {editingId ? (
-            <>
-              Update this agent&apos;s name, task, modules, or listing. Saving relaunches it
-              with no extra launch fee.
-            </>
-          ) : (
-            <>
-              Compose a new agent: name it, describe its job, pick the modules it needs
-              {feeFree ? (
-                <>
-                  , then launch for{" "}
-                  <strong className="text-foreground">0 SOL</strong> (development mode).
-                </>
-              ) : (
-                <>
-                  , then pay the{" "}
-                  <strong className="text-foreground">{feeSol} SOL</strong> launch fee.
-                </>
-              )}{" "}
-              You must connect your wallet and sign the auth message before launch.
-            </>
-          )}
-        </p>
-        {editingId && (
-          <Link
-            href="/agents/launch"
-            className="mt-3 inline-block font-mono text-[10px] uppercase tracking-[0.14em] text-signal hover:underline"
-          >
-            Cancel edit · launch new
-          </Link>
-        )}
-        {!feeFree && feeWallet && (
-          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-            Fee wallet: {feeWallet.slice(0, 4)}…{feeWallet.slice(-4)}
-            {cluster ? ` · ${cluster}` : ""}
-          </p>
-        )}
-        {config && !config.configured && !feeFree && (
-          <p className="mt-2 font-mono text-[11px] text-warn">
-            Launch fee wallet not configured on the agents API.
-          </p>
-        )}
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <h1 className="font-display text-4xl font-bold leading-[0.98] tracking-tight text-foreground md:text-5xl">
+          Building {agentName}
+        </h1>
+        <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-signal">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-signal" />
+          {formatElapsed(elapsed)} elapsed
+        </div>
       </div>
 
-      {authError && (
-        <div className="border border-warn/40 bg-warn/10 px-4 py-3 font-mono text-xs text-warn">
-          Wallet sign-in: {authError}
-        </div>
-      )}
-
-      {!connected && (
-        <div className="border border-grid bg-surface/40 px-4 py-3 font-mono text-xs text-muted-foreground">
-          Connect your wallet in the navbar to continue.
-        </div>
-      )}
-
-      {connected && authBusy && (
-        <div className="border border-grid bg-surface/40 px-4 py-3 font-mono text-xs text-muted-foreground">
-          Approve the wallet sign-in message to authenticate before launching an agent.
-        </div>
-      )}
-
-      {connected && !isAuthenticated && !authBusy && (
-        <div className="border border-warn/40 bg-warn/10 px-4 py-3 font-mono text-xs text-warn">
-          Wallet connected - wait for the sign-in prompt, or reconnect if it was dismissed.
-        </div>
-      )}
-
-      <form onSubmit={onLaunch} className="space-y-6">
-        <Panel title="Agent identity">
-          <div className="space-y-4">
-            <div>
-              <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                Agent name
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Sol News Scout"
-                disabled={launchBusy}
-                className="w-full border border-grid bg-background px-3 py-2.5 font-mono text-sm disabled:opacity-50"
-              />
-            </div>
-            <div>
-              <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                Agent description
-              </label>
-              <input
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Short summary shown on the marketplace"
-                disabled={launchBusy}
-                className="w-full border border-grid bg-background px-3 py-2.5 font-mono text-sm disabled:opacity-50"
-              />
-            </div>
-            <div>
-              <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                Agent task
-              </label>
-              <textarea
-                value={task}
-                onChange={(e) => setTask(e.target.value)}
-                placeholder="Describe what this agent can do - capabilities, workflows, constraints…"
-                disabled={launchBusy}
-                rows={6}
-                className="w-full resize-y border border-grid bg-background px-3 py-2.5 font-mono text-sm leading-relaxed disabled:opacity-50"
-              />
-              <p className="mt-2 text-xs text-muted-foreground">
-                This is the capability brief the agent will follow (similar to custom instructions +
-                tool scope).
-              </p>
-            </div>
-          </div>
-        </Panel>
-
-        <Panel title="Visibility · pricing">
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Private hides the agent from the marketplace, like a GitHub private repo. People who
-              already subscribed keep using it until that subscription ends. After it ends, it is
-              no longer shown to them. Public listings can be subscribed to at a monthly SOL price.
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                disabled={launchBusy}
-                onClick={() => {
-                  setVisibility("private");
-                  setPricePerMonth("");
-                }}
-                className={`border px-3 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  visibility === "private"
-                    ? "border-signal bg-signal/10"
-                    : "border-grid bg-surface/30 hover:border-signal/50"
-                }`}
-              >
-                <div className="font-mono text-xs font-semibold uppercase tracking-[0.12em]">
-                  Private
+      <div className="mt-8 border border-grid bg-card">
+        <ol>
+          {steps.map((step, index) => (
+            <li
+              key={step.id}
+              className={`flex items-start justify-between gap-4 px-5 py-5 ${
+                index > 0 ? "border-t border-grid" : ""
+              }`}
+            >
+              <div className="flex min-w-0 items-start gap-3">
+                <BuildStepIcon status={step.status} />
+                <div
+                  className={`min-w-0 text-sm ${
+                    step.status === "pending"
+                      ? "text-muted-foreground"
+                      : step.status === "active"
+                        ? "font-medium text-foreground"
+                        : "text-muted-foreground"
+                  }`}
+                >
+                  <span>{step.label}</span>
+                  {step.tag ? (
+                    <span className="ml-2 inline-block bg-signal/20 px-1.5 py-0.5 font-mono text-[11px] text-signal">
+                      {step.tag}
+                    </span>
+                  ) : null}
                 </div>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Hidden from the marketplace. Current subscribers keep access until expiry.
-                </p>
-              </button>
-              <button
-                type="button"
-                disabled={launchBusy}
-                onClick={() => setVisibility("public")}
-                className={`border px-3 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  visibility === "public"
-                    ? "border-signal bg-signal/10"
-                    : "border-grid bg-surface/30 hover:border-signal/50"
-                }`}
-              >
-                <div className="font-mono text-xs font-semibold uppercase tracking-[0.12em]">
-                  Public
-                </div>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  List it for others and set a monthly subscription price in SOL.
-                </p>
-              </button>
-            </div>
-
-            {visibility === "public" && (
-              <div>
-                <label className="mb-2 block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                  Price per month (SOL)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={pricePerMonth}
-                  onChange={(e) => setPricePerMonth(e.target.value)}
-                  placeholder="e.g. 0.5"
-                  disabled={launchBusy}
-                  className="w-full max-w-xs border border-grid bg-background px-3 py-2.5 font-mono text-sm disabled:opacity-50"
-                />
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Required for public agents. Subscription billing is stored now; charging users can
-                  come later.
-                </p>
               </div>
+              {step.meta ? (
+                <div
+                  className={`shrink-0 text-right font-mono text-[11px] ${
+                    step.status === "active" ? "text-signal" : "text-muted-foreground"
+                  }`}
+                >
+                  {step.meta}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <p className="mt-6 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+        You can leave this page. The agent appears under{" "}
+        <Link href="/my-agents" className="text-signal underline-offset-2 hover:underline">
+          My agents
+        </Link>{" "}
+        when it is ready, and nothing trades until you fund it and press Go live.
+      </p>
+
+      {complete ? (
+        <div className="mt-6">
+          <Link
+            href="/my-agents"
+            className="inline-flex items-center justify-center bg-signal px-5 py-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-primary-foreground transition hover:opacity-90"
+          >
+            Open My agents
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function LaunchAgentConsole() {
+  const [phase, setPhase] = useState<"draft" | "building">("draft");
+  const [turns, setTurns] = useState<ChatTurn[]>(INITIAL_TURNS);
+  const [draft, setDraft] = useState("");
+
+  function sendMessage(raw: string) {
+    const text = raw.trim();
+    if (!text) return;
+    setTurns((current) => [
+      ...current,
+      { id: `u-${Date.now()}`, role: "you", content: text },
+      {
+        id: `a-${Date.now()}`,
+        role: "builder",
+        content:
+          "Noted. Update the draft on the right, or keep describing changes in plain words.",
+      },
+    ]);
+    setDraft("");
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    sendMessage(draft);
+  }
+
+  if (phase === "building") {
+    return <BuildingProgress agentName="NVDA Momentum Basket" />;
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <h1 className="font-display text-4xl font-bold leading-[0.98] tracking-tight text-foreground md:text-5xl">
+        Create an agent
+      </h1>
+
+      <div className="mt-8 grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.9fr)]">
+        <section className="flex min-h-[640px] flex-col border border-grid bg-card">
+          <div className="flex items-center justify-between border-b border-grid bg-surface-2 px-4 py-2.5">
+            <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+              Describe your strategy
+            </span>
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              Draft 2
+            </span>
+          </div>
+
+          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-5">
+            {turns.map((turn) =>
+              turn.role === "you" ? (
+                <div key={turn.id}>
+                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
+                    You
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-foreground">{turn.content}</p>
+                </div>
+              ) : (
+                <div key={turn.id} className="border border-signal/40 bg-signal/5 px-4 py-3">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
+                    Agent builder
+                  </div>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{turn.content}</p>
+                </div>
+              )
             )}
           </div>
-        </Panel>
 
-        <Panel
-          title="Modules · connectors"
-          action={
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-              {selectedModules.length} selected
-            </span>
-          }
-        >
-          <p className="mb-4 text-sm text-muted-foreground">
-            Choose what this agent needs - data feeds, wallet access, trading rails, and infra.
-          </p>
-          <div className="space-y-6">
-            {(Object.keys(modulesByCategory) as LaunchModule["category"][]).map((cat) => (
-              <div key={cat}>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-signal">
-                  {CATEGORY_LABEL[cat]}
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {modulesByCategory[cat].map((mod) => {
-                    const active = selectedModules.includes(mod.id);
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        disabled={launchBusy}
-                        onClick={() => toggleModule(mod.id)}
-                        className={`border px-3 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                          active
-                            ? "border-signal bg-signal/10"
-                            : "border-grid bg-surface/30 hover:border-signal/50"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-foreground">
-                            {mod.name}
-                          </span>
-                          <span
-                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 border ${
-                              active ? "border-signal bg-signal" : "border-grid bg-transparent"
-                            }`}
-                          />
-                        </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                          {mod.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Panel>
-
-        <Panel title="Marketplace preview">
-          <p className="mb-4 text-sm text-muted-foreground">
-            This is how your agent will appear on the marketplace
-            {visibility === "public"
-              ? " after you publish (public listing)."
-              : " if you switch to public later. While it is private, only you and current subscribers can use it."}
-          </p>
-          <div className="max-w-md">
-            <AgentCard agent={previewAgent} preview />
-          </div>
-          {selectedModuleNames.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              {selectedModuleNames.map((label) => (
-                <span
+          <div className="space-y-3 border-t border-grid px-4 py-4">
+            <div className="flex flex-wrap gap-2">
+              {SUGGESTIONS.map((label) => (
+                <button
                   key={label}
-                  className="border border-grid px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground"
+                  type="button"
+                  onClick={() => sendMessage(label)}
+                  className="border border-grid px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground transition hover:border-signal hover:text-foreground"
                 >
                   {label}
-                </span>
+                </button>
               ))}
             </div>
-          )}
-          {task.trim() && (
-            <div className="mt-4 border-t border-grid pt-4">
-              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                Agent task
-              </div>
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                {task.trim()}
-              </p>
-            </div>
-          )}
-        </Panel>
-
-        <Panel title={editingId ? "Relaunch" : "Launch cost"}>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                {editingId ? "Save changes" : "Required payment"}
-              </div>
-              <div className="mt-2 font-display text-3xl font-bold tabular-nums text-signal">
-                {editingId ? "0 SOL" : `${feeSol} SOL`}
-              </div>
-              <p className="mt-2 max-w-md text-sm text-muted-foreground">
-                {editingId
-                  ? "Editing does not charge another launch fee. Your existing listing is updated in place."
-                  : feeFree
-                    ? "Development mode: no on-chain transfer. The API saves your agent definition at 0 SOL."
-                    : `Launching sends ${feeSol} SOL to the fee wallet. The API verifies the transfer, then saves your agent definition.`}
-              </p>
-              {launchPhase && (
-                <p className="mt-2 font-mono text-[11px] text-muted-foreground">{launchPhase}</p>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="bg-signal px-6 py-3 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {launchBusy
-                ? editingId
-                  ? "Saving…"
-                  : "Launching…"
-                : editingId
-                  ? "Relaunch agent"
-                  : feeFree
-                    ? "Launch · 0 SOL"
-                    : `Launch · ${feeSol} SOL`}
-            </button>
-          </div>
-        </Panel>
-
-        {launchError && (
-          <div className="border border-warn/40 bg-warn/10 px-4 py-3 font-mono text-xs text-warn">
-            {launchError}
-          </div>
-        )}
-        {launchSuccess && (
-          <div className="border border-signal/40 bg-signal/10 px-4 py-3 font-mono text-xs text-signal">
-            {launchSuccess}
-            {lastTx && (
-              <a
-                href={explorerUrlForSignature(lastTx, cluster)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 block break-all text-[10px] underline hover:text-foreground"
+            <form onSubmit={onSubmit} className="flex gap-2">
+              <input
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="Change anything in plain words…"
+                className="min-w-0 flex-1 border border-grid bg-background px-3 py-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground/60 focus:border-signal"
+              />
+              <button
+                type="submit"
+                className="shrink-0 border border-grid bg-surface-2 px-4 py-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-foreground transition hover:border-signal hover:text-signal"
               >
-                {lastTx} ↗
-              </a>
-            )}
+                Send
+              </button>
+            </form>
           </div>
-        )}
-      </form>
+        </section>
 
-      {isAuthenticated && (
-        <Panel title="Your launched agents">
-          {agents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No launched agents yet.</p>
-          ) : (
-            <div className="space-y-3">
-              {agents.map((agent) => (
-                <div key={agent.id} className="border border-grid bg-surface/30 px-3 py-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-mono text-sm font-semibold text-foreground">
-                      {agent.name}
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                      {agent.visibility}
-                      {agent.visibility === "public" && agent.price_per_month_sol != null
-                        ? ` · ${agent.price_per_month_sol} SOL/mo`
-                        : ""}{" "}
-                      · {agent.status} · {agent.fee_sol} SOL
-                    </span>
-                  </div>
-                  {agent.description && (
-                    <p className="mt-1 text-xs text-muted-foreground">{agent.description}</p>
-                  )}
-                  <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{agent.task}</p>
-                  <div className="mt-3 flex flex-wrap gap-3">
-                    <Link
-                      href={`/agents/launch?edit=${agent.id}`}
-                      className="font-mono text-[10px] uppercase tracking-[0.14em] text-signal hover:underline"
-                    >
-                      Edit / relaunch
-                    </Link>
-                    <Link
-                      href={`/agents/launched/${agent.id}`}
-                      className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground hover:text-signal"
-                    >
-                      Open agent
-                    </Link>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {agent.modules.map((mid) => (
-                      <span
-                        key={mid}
-                        className="border border-grid px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground"
-                      >
-                        {mid}
-                      </span>
-                    ))}
-                  </div>
-                  {agent.explorer_url && (
-                    <a
-                      href={agent.explorer_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-2 inline-block font-mono text-[10px] text-signal hover:underline"
-                    >
-                      Fee tx ↗
-                    </a>
-                  )}
+        <aside className="space-y-4">
+          <div className="border border-grid bg-card p-4">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
+              Strategy · Python data · signal_basket@1
+            </div>
+            <dl className="mt-4 space-y-2.5">
+              {STRATEGY_ROWS.map(([label, value]) => (
+                <div key={label} className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 text-sm">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-medium text-foreground">{value}</dd>
                 </div>
               ))}
+            </dl>
+          </div>
+
+          <div className="border border-grid bg-card p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
+                Agent brief · Aomi app
+              </div>
+              <button
+                type="button"
+                className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground transition hover:text-signal"
+              >
+                Edit
+              </button>
             </div>
-          )}
-        </Panel>
-      )}
+            <p className="mt-4 border-l-2 border-signal/50 pl-3 text-sm leading-relaxed text-muted-foreground">
+              “Short Mag 7 when NVDA dumps 10% in a day. Cover on a 2% bounce. $200 per name, $500
+              max in market. Check every 15 minutes.”
+            </p>
+          </div>
+
+          <div className="border border-grid bg-card p-4">
+            <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
+              Limits · Enforced on-chain
+            </div>
+            <dl className="mt-4 space-y-2.5">
+              {LIMIT_ROWS.map(([label, value]) => (
+                <div key={label} className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3 text-sm">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-medium text-foreground">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPhase("building")}
+            className="inline-flex w-full items-center justify-center bg-signal px-5 py-4 font-mono text-sm font-semibold uppercase tracking-[0.14em] text-primary-foreground transition hover:opacity-90"
+          >
+            Compile and deploy · 1 SOL
+          </button>
+        </aside>
+      </div>
     </div>
   );
 }

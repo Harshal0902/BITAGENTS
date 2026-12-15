@@ -25,21 +25,6 @@ function getAuthToken(request?: Request): string | undefined {
   return header.slice("Bearer ".length).trim();
 }
 
-export async function proxyAgentsHealth(pingLlm = false): Promise<Response> {
-  const params = pingLlm ? "?ping_llm=true" : "";
-  return fetch(`${getAgentsBaseUrl()}/health${params}`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyKickstartHealth(): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/health`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
 export async function proxyAgentsAuthChallenge(userWallet: string): Promise<Response> {
   const params = new URLSearchParams({ user_wallet: userWallet });
   return fetch(`${getAgentsBaseUrl()}/auth/challenge?${params}`, {
@@ -67,21 +52,6 @@ export async function proxyAgentsAuthMe(authToken: string): Promise<Response> {
   });
 }
 
-export async function proxyKickstartChat(
-  body: {
-    message: string;
-    session_id?: string;
-    history?: { role: "user" | "assistant"; content: string }[];
-  },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/chat`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
 export async function proxyResearchAgentHealth(slug: string): Promise<Response> {
   return fetch(`${getAgentsBaseUrl()}/${slug}/health`, {
     cache: "no-store",
@@ -105,378 +75,11 @@ export async function proxyResearchAgentChat(
   });
 }
 
-export async function proxyHedgeFundFees(): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/fees`, {
+export async function proxyAgentsHealth(pingLlm = false): Promise<Response> {
+  const params = pingLlm ? "?ping_llm=true" : "";
+  return fetch(`${getAgentsBaseUrl()}/health${params}`, {
     cache: "no-store",
     headers: buildHeaders(),
-  });
-}
-
-export async function proxyHedgeFundPaperDashboard(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/paper/dashboard`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyHedgeFundPaperStrategies(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/paper/strategies`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyHedgeFundPaperCreateStrategy(
-  body: Record<string, unknown>,
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/paper/strategies`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyHedgeFundPaperUpdateStrategy(
-  strategyId: string,
-  body: Record<string, unknown>,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}`,
-    {
-      method: "PATCH",
-      headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(body),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperMonitor(
-  authToken: string,
-  force = false
-): Promise<Response> {
-  const params = force ? "?force=true" : "";
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/paper/monitor${params}`, {
-    method: "POST",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyHedgeFundPaperBacktest(
-  body: Record<string, unknown>,
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/paper/backtest`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyHedgeFundPaperConfirmStrategy(
-  strategyId: string,
-  authToken: string,
-  body: Record<string, unknown> = {}
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/confirm`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(body),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperStrategyPnl(
-  strategyId: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/pnl`,
-    {
-      cache: "no-store",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperRetryStrategy(
-  strategyId: string,
-  authToken: string,
-  body: Record<string, unknown> = {}
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/retry`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(body),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperLiquidateStrategy(
-  strategyId: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/liquidate`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperDismissStrategy(
-  strategyId: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/dismiss`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperAddCapital(
-  strategyId: string,
-  body: Record<string, unknown>,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/add-capital`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(body),
-    }
-  );
-}
-
-export async function proxyHedgeFundPaperAnalyze(
-  body: Record<string, unknown>,
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/paper/analyze`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyHedgeFundLiveTrades(
-  strategyId: string,
-  authToken: string,
-  limit = 100
-): Promise<Response> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  return fetch(
-    `${getAgentsBaseUrl()}/hedge-fund/paper/strategies/${encodeURIComponent(strategyId)}/live-trades?${params}`,
-    {
-      cache: "no-store",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyHedgeFundWalletAgent(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/wallet/agent`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyHedgeFundWalletBalance(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/wallet/balance`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyHedgeFundDepositVerify(
-  body: { signature: string },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/wallet/deposit/verify`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyHedgeFundWithdraw(
-  body: { token: string; amount: number },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/wallet/withdraw`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyHedgeFundWalletLedger(
-  authToken: string,
-  limit = 50
-): Promise<Response> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  return fetch(`${getAgentsBaseUrl()}/hedge-fund/wallet/ledger?${params}`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyYieldWalletAgent(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/yield/wallet/agent`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyYieldWalletBalance(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/yield/wallet/balance`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyYieldDepositVerify(
-  body: { signature: string },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/yield/wallet/deposit/verify`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyYieldWithdraw(
-  body: { token: string; amount: number },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/yield/wallet/withdraw`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyYieldInvest(
-  body: {
-    asset: string;
-    capital: number;
-    duration_days: number;
-    yield_type?: string;
-    skip_deposit_ledger?: boolean;
-    force_protocol?: string;
-  },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/yield/invest`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyYieldDashboard(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/yield/dashboard`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyKickstartWalletAgent(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/wallet/agent`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyKickstartWalletBalance(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/wallet/balance`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyKickstartDepositVerify(
-  body: { signature: string },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/wallet/deposit/verify`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyKickstartWithdraw(
-  body: { token: string; amount: number },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/wallet/withdraw`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyKickstartOrders(
-  authToken: string,
-  params?: { active_only?: boolean; limit?: number; refresh_metrics?: boolean }
-): Promise<Response> {
-  const search = new URLSearchParams();
-  if (params?.active_only) search.set("active_only", "true");
-  if (params?.limit) search.set("limit", String(params.limit));
-  if (params?.refresh_metrics) search.set("refresh_metrics", "true");
-  const qs = search.toString();
-  return fetch(`${getAgentsBaseUrl()}/kickstart/orders${qs ? `?${qs}` : ""}`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyKickstartOrderExecutions(
-  orderId: string,
-  authToken: string,
-  limit = 50
-): Promise<Response> {
-  const search = new URLSearchParams({ limit: String(limit) });
-  return fetch(
-    `${getAgentsBaseUrl()}/kickstart/orders/${encodeURIComponent(orderId)}/executions?${search}`,
-    {
-      cache: "no-store",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyKickstartCancelOrder(
-  orderId: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/orders/${encodeURIComponent(orderId)}/cancel`, {
-    method: "POST",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyKickstartUpdateOrder(
-  orderId: string,
-  body: { amount_sol?: number; limit_price_usd?: number; slippage_bps?: number },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/kickstart/orders/${encodeURIComponent(orderId)}`, {
-    method: "PATCH",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
   });
 }
 
@@ -569,10 +172,7 @@ export async function proxyDcaPlans(
   });
 }
 
-export async function proxyDcaPlanExecutions(
-  planId: string,
-  authToken: string
-): Promise<Response> {
+export async function proxyDcaPlanExecutions(planId: string, authToken: string): Promise<Response> {
   return fetch(`${getAgentsBaseUrl()}/plans/${encodeURIComponent(planId)}/executions`, {
     cache: "no-store",
     headers: buildHeaders(authToken),
@@ -609,10 +209,7 @@ export async function proxyDcaUpdatePlan(
   });
 }
 
-export async function proxyDcaWalletLedger(
-  authToken: string,
-  limit = 50
-): Promise<Response> {
+export async function proxyDcaWalletLedger(authToken: string, limit = 50): Promise<Response> {
   const params = new URLSearchParams({ limit: String(limit) });
   return fetch(`${getAgentsBaseUrl()}/wallet/ledger?${params}`, {
     cache: "no-store",
@@ -620,10 +217,7 @@ export async function proxyDcaWalletLedger(
   });
 }
 
-export async function proxyDcaExecutions(
-  authToken: string,
-  limit = 100
-): Promise<Response> {
+export async function proxyDcaExecutions(authToken: string, limit = 100): Promise<Response> {
   const params = new URLSearchParams({ limit: String(limit) });
   return fetch(`${getAgentsBaseUrl()}/wallet/dca-executions?${params}`, {
     cache: "no-store",
@@ -639,200 +233,11 @@ export async function proxyDcaMetrics(refresh = false): Promise<Response> {
   });
 }
 
-export async function proxyVolumeHealth(): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/health`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyVolumeChat(
-  body: { message: string; session_id?: string },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/chat`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyVolumeWalletAgent(): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/wallet/agent`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyVolumeWalletBalance(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/wallet/balance`, {
+export async function proxyGetCustomInstructions(agentType: string, authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/v1/custom-instructions/${encodeURIComponent(agentType)}`, {
     cache: "no-store",
     headers: buildHeaders(authToken),
   });
-}
-
-export async function proxyVolumeDepositVerify(
-  body: { signature: string },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/wallet/deposit/verify`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyVolumeWithdraw(
-  body: { token: string; amount: number; convert_to_quote?: boolean; quote_token?: string },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/wallet/withdraw`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyVolumeWalletLedger(
-  authToken: string,
-  limit = 50
-): Promise<Response> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  return fetch(`${getAgentsBaseUrl()}/volume/wallet/ledger?${params}`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyVolumePoolCheck(baseToken: string, quoteToken = "SOL"): Promise<Response> {
-  const params = new URLSearchParams({
-    base_token: baseToken,
-    quote_token: quoteToken,
-  });
-  return fetch(`${getAgentsBaseUrl()}/volume/pool/check?${params}`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyVolumePoolEnsure(
-  body: { base_token: string; quote_token: string; create_if_missing: boolean },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/pool/ensure`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyVolumeCampaigns(
-  authToken: string,
-  params?: { active_only?: boolean; status?: string }
-): Promise<Response> {
-  const search = new URLSearchParams();
-  if (params?.active_only) search.set("active_only", "true");
-  if (params?.status) search.set("status", params.status);
-  const qs = search.toString();
-  return fetch(`${getAgentsBaseUrl()}/volume/campaigns${qs ? `?${qs}` : ""}`, {
-    cache: "no-store",
-    headers: buildHeaders(authToken),
-  });
-}
-
-export async function proxyVolumeCreateCampaign(
-  body: {
-    base_token: string;
-    quote_token?: string;
-    trade_amount: number;
-    interval: string;
-    max_executions: number;
-    name?: string;
-    total_budget?: number;
-    slippage_bps?: number;
-    seed_token_amount?: number;
-  },
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/volume/campaigns`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
-  });
-}
-
-export async function proxyVolumeCampaignExecutions(
-  campaignId: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/volume/campaigns/${encodeURIComponent(campaignId)}/executions`,
-    {
-      cache: "no-store",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyVolumeCampaignStatus(
-  campaignId: string,
-  action: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/volume/campaigns/${encodeURIComponent(campaignId)}/status`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ action }),
-    }
-  );
-}
-
-export async function proxyVolumeCampaignProvision(
-  campaignId: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/volume/campaigns/${encodeURIComponent(campaignId)}/provision`,
-    {
-      method: "POST",
-      headers: buildHeaders(authToken),
-    }
-  );
-}
-
-export async function proxyVolumeAuthChallenge(userWallet: string): Promise<Response> {
-  return proxyAgentsAuthChallenge(userWallet);
-}
-
-export async function proxyVolumeAuthVerify(body: {
-  user_wallet: string;
-  message: string;
-  signature: string;
-}): Promise<Response> {
-  return proxyAgentsAuthVerify(body);
-}
-
-export async function proxyVolumeAuthMe(authToken: string): Promise<Response> {
-  return proxyAgentsAuthMe(authToken);
-}
-
-export async function proxyVolumeResolveToken(query: string): Promise<Response> {
-  return proxyDcaResolveToken(query);
-}
-
-export async function proxyGetCustomInstructions(
-  agentType: string,
-  authToken: string
-): Promise<Response> {
-  return fetch(
-    `${getAgentsBaseUrl()}/v1/custom-instructions/${encodeURIComponent(agentType)}`,
-    {
-      cache: "no-store",
-      headers: buildHeaders(authToken),
-    }
-  );
 }
 
 export async function proxySaveCustomInstructions(
@@ -846,101 +251,242 @@ export async function proxySaveCustomInstructions(
   });
 }
 
-export async function proxyLaunchConfig(): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/config`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyLaunchPublicAgents(limit = 100): Promise<Response> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  return fetch(`${getAgentsBaseUrl()}/launch/public?${params}`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyLaunchPublicAgent(agentId: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/public/${encodeURIComponent(agentId)}`, {
-    cache: "no-store",
-    headers: buildHeaders(),
-  });
-}
-
-export async function proxyLaunchAgentsList(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch`, {
+export async function proxyStrategiesCatalog(authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/strategies`, {
     cache: "no-store",
     headers: buildHeaders(authToken),
   });
 }
 
-export async function proxyLaunchDashboard(authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/dashboard`, {
+export async function proxyStrategyPlans(
+  strategy: string,
+  authToken: string,
+  init?: { method?: string; body?: unknown }
+): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/strategies/${encodeURIComponent(strategy)}/plans`, {
+    method: init?.method ?? "GET",
     cache: "no-store",
-    headers: buildHeaders(authToken),
+    headers: buildHeaders(
+      authToken,
+      init?.body !== undefined ? { "Content-Type": "application/json" } : undefined
+    ),
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
 }
 
-export async function proxyLaunchAgent(
-  body: {
-    name: string;
-    description?: string;
-    task: string;
-    modules: string[];
-    signature?: string;
-    visibility?: "public" | "private";
-    price_per_month_sol?: number | null;
-  },
+export async function proxyStrategyPlan(
+  strategy: string,
+  planId: string,
+  authToken: string,
+  init?: { method?: string; body?: unknown }
+): Promise<Response> {
+  return fetch(
+    `${getAgentsBaseUrl()}/strategies/${encodeURIComponent(strategy)}/plans/${encodeURIComponent(planId)}`,
+    {
+      method: init?.method ?? "GET",
+      cache: "no-store",
+      headers: buildHeaders(
+        authToken,
+        init?.body !== undefined ? { "Content-Type": "application/json" } : undefined
+      ),
+      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    }
+  );
+}
+
+export async function proxyStrategyPlanStatus(
+  strategy: string,
+  planId: string,
+  action: string,
   authToken: string
 ): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch`, {
+  return fetch(
+    `${getAgentsBaseUrl()}/strategies/${encodeURIComponent(strategy)}/plans/${encodeURIComponent(planId)}/status`,
+    {
+      method: "POST",
+      cache: "no-store",
+      headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ action }),
+    }
+  );
+}
+
+export async function proxyStrategyPlanExecutions(
+  strategy: string,
+  planId: string,
+  authToken: string
+): Promise<Response> {
+  return fetch(
+    `${getAgentsBaseUrl()}/strategies/${encodeURIComponent(strategy)}/plans/${encodeURIComponent(planId)}/executions`,
+    {
+      cache: "no-store",
+      headers: buildHeaders(authToken),
+    }
+  );
+}
+
+export async function proxyStrategyRun(
+  strategy: string,
+  body: { plan_id: string; mode?: "preview" },
+  authToken: string
+): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/strategies/${encodeURIComponent(strategy)}/run`, {
+    method: "POST",
+    cache: "no-store",
+    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
+    body: JSON.stringify(body),
+  });
+}
+
+const MARKET_AGENT_SLUGS = new Set(["hedge-fund", "sniper"]);
+
+export function isMarketAgentSlug(slug: string): boolean {
+  return MARKET_AGENT_SLUGS.has(slug);
+}
+
+export async function proxyMarketAgentHealth(slug: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/${slug}/health`, {
+    cache: "no-store",
+    headers: buildHeaders(),
+  });
+}
+
+export async function proxyMarketAgentWallet(slug: string, authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/${slug}/wallet`, {
+    cache: "no-store",
+    headers: buildHeaders(authToken),
+  });
+}
+
+export async function proxyMarketAgentChat(
+  slug: string,
+  body: { message: string; session_id?: string },
+  authToken: string
+): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/${slug}/chat`, {
     method: "POST",
     headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
 }
 
-export async function proxySubscribeAgent(
-  agentId: string,
-  body: { signature?: string },
-  authToken: string
+// Agent builder (/builder/*). Compose waits on an LLM; give these a long timeout.
+const BUILDER_TIMEOUT_MS = 180_000;
+
+export async function proxyBuilder(
+  path: string,
+  options: { method?: "GET" | "POST"; body?: unknown; authToken?: string } = {}
 ): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/${encodeURIComponent(agentId)}/subscribe`, {
-    method: "POST",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+  const method = options.method ?? "GET";
+  const hasBody = options.body !== undefined;
+  return fetch(`${getAgentsBaseUrl()}/builder${path}`, {
+    method,
+    cache: "no-store",
+    headers: buildHeaders(
+      options.authToken,
+      hasBody ? { "Content-Type": "application/json" } : undefined
+    ),
+    body: hasBody ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(BUILDER_TIMEOUT_MS),
   });
 }
 
-export async function proxyLaunchAgentGet(agentId: string, authToken: string): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/${encodeURIComponent(agentId)}`, {
+export async function relayBuilder(
+  path: string,
+  options: { method?: "GET" | "POST"; body?: unknown; authToken?: string } = {}
+): Promise<Response> {
+  let res: Response;
+  try {
+    res = await proxyBuilder(path, options);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "request failed";
+    return Response.json(
+      { detail: `Cannot reach the agent API at ${getAgentsBaseUrl()}: ${reason}` },
+      { status: 503 }
+    );
+  }
+  const text = await res.text();
+  try {
+    return Response.json(text.trim() ? JSON.parse(text) : {}, { status: res.status });
+  } catch {
+    return Response.json(
+      {
+        detail: `Agent API returned non-JSON (HTTP ${res.status}): ${text.trim().slice(0, 240)}`,
+      },
+      { status: 502 }
+    );
+  }
+}
+
+export function builderAuthRequired(): Response {
+  return Response.json(
+    { detail: "Wallet sign-in required. Connect your wallet and authenticate." },
+    { status: 401 }
+  );
+}
+
+export async function proxyFibOhlc(
+  path: string,
+  options: { method?: "GET" | "POST"; body?: unknown; authToken?: string } = {}
+): Promise<Response> {
+  const method = options.method ?? "GET";
+  const hasBody = options.body !== undefined;
+  return fetch(`${getAgentsBaseUrl()}/fib-ohlc${path}`, {
+    method,
+    cache: "no-store",
+    headers: buildHeaders(
+      options.authToken,
+      hasBody ? { "Content-Type": "application/json" } : undefined
+    ),
+    body: hasBody ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(120_000),
+  });
+}
+
+export async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = (await request.json()) as unknown;
+    return body && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function proxyAomiStatus(authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/aomi/status`, {
     cache: "no-store",
     headers: buildHeaders(authToken),
   });
 }
 
-export async function proxyUpdateLaunchAgent(
-  agentId: string,
-  body: Record<string, unknown>,
-  authToken: string
-): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/${encodeURIComponent(agentId)}`, {
-    method: "PATCH",
-    headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+export async function proxyAomiDeviceStart(authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/aomi/device/start`, {
+    method: "POST",
+    cache: "no-store",
+    headers: buildHeaders(authToken),
   });
 }
 
-export async function proxyLaunchAgentChat(
-  agentId: string,
-  body: Record<string, unknown>,
-  authToken: string
+export async function proxyAomiDeviceFinish(
+  authToken: string,
+  loginId: string
 ): Promise<Response> {
-  return fetch(`${getAgentsBaseUrl()}/launch/${encodeURIComponent(agentId)}/chat`, {
+  return fetch(`${getAgentsBaseUrl()}/aomi/device/finish`, {
     method: "POST",
+    cache: "no-store",
     headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
-    body: JSON.stringify(body),
+    body: JSON.stringify({ login_id: loginId }),
+    signal: AbortSignal.timeout(150_000),
+  });
+}
+
+export async function proxyAomiSync(authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/aomi/sync`, {
+    method: "POST",
+    cache: "no-store",
+    headers: buildHeaders(authToken),
   });
 }
 

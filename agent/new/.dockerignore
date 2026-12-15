@@ -1,0 +1,15 @@
+__pycache__
+*.pyc
+.env
+.env.*
+!.env.example
+.venv
+venv
+*.json
+dca_plans.json
+user_deposits.json
+.git
+.gitignore
+.pytest_cache
+*.md
+!DEPLOY.md
