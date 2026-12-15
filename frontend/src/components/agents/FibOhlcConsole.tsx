@@ -5,7 +5,7 @@ import { Panel } from "@/components/AppShell";
 import { LegalSignInNotice } from "@/components/legal/LegalSignInNotice";
 import { useDcaWalletAuth } from "@/hooks/useDcaWalletAuth";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { fibOhlcApi } from "@/lib/fibOhlcClient";
+import { fibOhlcApi, type FibBook } from "@/lib/fibOhlcClient";
 
 type ChatMessage = {
   id: string;
@@ -43,12 +43,7 @@ export function FibOhlcConsole() {
     },
   ]);
   const [actions, setActions] = useState<ActionRow[]>([]);
-  const [book, setBook] = useState<{
-    cash_usd: number;
-    realized_pnl_usd: number;
-    open: unknown;
-    trades: unknown[];
-  } | null>(null);
+  const [book, setBook] = useState<FibBook | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
