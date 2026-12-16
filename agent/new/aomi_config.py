@@ -21,6 +21,15 @@ AOMI_WIDGET_ORIGIN = (
 AOMI_ACCESS_TOKEN = (os.environ.get("AOMI_ACCESS_TOKEN") or "").strip()
 DEVELOPER_WALLET = (os.environ.get("DEVELOPER_WALLET") or "").strip()
 
+# BTC Fib agent: wallets allowed to route live trades through Aomi.
+# Everyone else stays on paper simulation. Comma-separated base58 pubkeys.
+_DEFAULT_FIB_LIVE = "F3Ta2EZecfVLr9GM4mDtSQu4fHGv2WiLZAG3nE9t2LP4"
+FIB_LIVE_WALLETS = {
+    w.strip()
+    for w in (os.environ.get("FIB_LIVE_WALLETS") or _DEFAULT_FIB_LIVE).split(",")
+    if w.strip()
+}
+
 SOLANA_CLUSTER = (os.environ.get("SOLANA_CLUSTER") or "mainnet").strip().lower()
 AOMI_SIWS_CHAIN = (
     "solana:mainnet"
@@ -31,6 +40,11 @@ AOMI_SIWS_CHAIN = (
 
 def is_developer_wallet(wallet: str) -> bool:
     return bool(DEVELOPER_WALLET) and wallet.strip() == DEVELOPER_WALLET
+
+
+def is_fib_live_wallet(wallet: str) -> bool:
+    """True when this SIWS wallet may execute live Fib trades via Aomi."""
+    return bool(wallet) and wallet.strip() in FIB_LIVE_WALLETS
 
 
 def cluster_label() -> str:

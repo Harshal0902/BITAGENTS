@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "@/components/AppShell";
 import { LegalSignInNotice } from "@/components/legal/LegalSignInNotice";
 import { useDcaWalletAuth } from "@/hooks/useDcaWalletAuth";
@@ -19,12 +19,20 @@ type ActionRow = {
   result: string;
 };
 
-const PROMPTS = [
+const PAPER_PROMPTS = [
   "Show Fib setup for BTC",
   "Run paper trade on BTC",
   "Backtest BTC 90 days",
   "Show my paper book",
   "Show Fib setup for ETH",
+];
+
+const LIVE_PROMPTS = [
+  "Show Fib setup for BTC",
+  "Run live trade on BTC",
+  "Run paper trade on BTC",
+  "Backtest BTC 90 days",
+  "Show my paper book",
 ];
 
 export function FibOhlcConsole() {
@@ -34,17 +42,20 @@ export function FibOhlcConsole() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | undefined>();
+  const [liveMode, setLiveMode] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "intro",
       role: "assistant",
       content:
-        "Connected to the BTC Fibonacci Agent (paper only). Ask for a setup, run a paper trade, or backtest. Default asset is BTC. Risk:reward is 1:3.",
+        "Connected to the BTC Fibonacci Agent. Ask for a setup, run a paper trade, or backtest. Default asset is BTC. Risk:reward is 1:3. Live Aomi trades are allowlist-only.",
     },
   ]);
   const [actions, setActions] = useState<ActionRow[]>([]);
   const [book, setBook] = useState<FibBook | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const prompts = useMemo(() => (liveMode ? LIVE_PROMPTS : PAPER_PROMPTS), [liveMode]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -53,15 +64,39 @@ export function FibOhlcConsole() {
   useEffect(() => {
     if (!token) {
       setBook(null);
+      setLiveMode(false);
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
-        const data = await fibOhlcApi.book(token);
-        if (!cancelled) setBook(data);
+        const [bookData, modeData] = await Promise.all([
+          fibOhlcApi.book(token),
+          fibOhlcApi.mode(token).catch(() => null),
+        ]);
+        if (cancelled) return;
+        setBook(bookData);
+        const live = Boolean(modeData?.live);
+        setLiveMode(live);
+        if (live) {
+          setMessages((current) => {
+            if (current.some((m) => m.id === "live-intro")) return current;
+            return [
+              ...current,
+              {
+                id: "live-intro",
+                role: "assistant",
+                content:
+                  "Your wallet is on the live allowlist. Say `run live trade on BTC` to execute via Aomi, or keep using paper/backtest.",
+              },
+            ];
+          });
+        }
       } catch {
-        if (!cancelled) setBook(null);
+        if (!cancelled) {
+          setBook(null);
+          setLiveMode(false);
+        }
       }
     })();
     return () => {
@@ -98,7 +133,7 @@ export function FibOhlcConsole() {
       const nextActions = (data.actions ?? []).map((item, index) => ({
         id: `${Date.now()}-${index}`,
         tool: item.tool,
-        result: item.result,
+        result: typeof item.result === "string" ? item.result : JSON.stringify(item.result ?? {}),
       }));
       setActions((current) => [...current, ...nextActions]);
       setMessages((current) => [
@@ -136,18 +171,22 @@ export function FibOhlcConsole() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Command BTC Fibonacci Agent" className="lg:col-span-2">
-          <div className="mb-3 inline-flex border border-signal/50 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-signal">
-            Paper mode
+          <div
+            className={`mb-3 inline-flex border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] ${liveMode
+                ? "border-warn/50 text-warn"
+                : "border-signal/50 text-signal"
+              }`}
+          >
+            {liveMode ? "Live via Aomi (allowlist)" : "Paper mode"}
           </div>
           <div className="flex max-h-[420px] flex-col gap-4 overflow-y-auto pr-1">
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`rounded border px-4 py-3 text-sm leading-relaxed ${
-                  msg.role === "user"
+                className={`rounded border px-4 py-3 text-sm leading-relaxed ${msg.role === "user"
                     ? "border-grid bg-surface/60 text-foreground"
                     : "border-signal/30 bg-surface/30 text-muted-foreground"
-                }`}
+                  }`}
               >
                 <div className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
                   {msg.role === "user" ? "You" : "Agent"}
@@ -164,7 +203,13 @@ export function FibOhlcConsole() {
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 disabled={busy || !token}
-                placeholder={token ? "Ask for a Fib setup or paper trade" : "Sign in with wallet to chat"}
+                placeholder={
+                  token
+                    ? liveMode
+                      ? "Ask for a Fib setup or live/paper trade"
+                      : "Ask for a Fib setup or paper trade"
+                    : "Sign in with wallet to chat"
+                }
                 className="flex-1 border border-grid bg-background px-4 py-3 font-mono text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-signal disabled:opacity-50"
               />
               <button
@@ -177,7 +222,7 @@ export function FibOhlcConsole() {
             </div>
           </form>
           <div className="mt-4 flex flex-wrap gap-2">
-            {PROMPTS.map((prompt) => (
+            {prompts.map((prompt) => (
               <button
                 key={prompt}
                 type="button"
@@ -194,7 +239,9 @@ export function FibOhlcConsole() {
         <Panel title="Agent action">
           <div className="max-h-[520px] space-y-3 overflow-y-auto pr-1 font-mono text-xs">
             {actions.length === 0 && (
-              <p className="text-muted-foreground">Inspect, paper fills, and backtest summaries show up here.</p>
+              <p className="text-muted-foreground">
+                Inspect, paper fills, Aomi live turns, and backtest summaries show up here.
+              </p>
             )}
             {actions.map((act) => (
               <div key={act.id} className="border border-grid px-3 py-2">
@@ -206,10 +253,10 @@ export function FibOhlcConsole() {
         </Panel>
       </div>
 
-      <Panel title="Paper book">
+      <Panel title={liveMode ? "Paper book · live via Aomi" : "Paper book"}>
         {!isAuthenticated && (
           <p className="font-mono text-xs text-muted-foreground">
-            Sign in with your wallet to run paper Fib trades and keep a session book.
+            Sign in with your wallet to run Fib trades and keep a session book.
           </p>
         )}
         {isAuthenticated && !book && (
@@ -230,7 +277,9 @@ export function FibOhlcConsole() {
               <div className="mt-1 text-foreground">{book.trades?.length ?? 0}</div>
             </div>
             <p className="sm:col-span-3 text-muted-foreground">
-              Paper mode only. Daily Fib 61.8% entries with 1:3 risk reward. No live orders.
+              {liveMode
+                ? "Paper book is simulation history. Live fills go through Aomi (Instant/Bypass may be required)."
+                : "Paper mode only. Daily Fib 61.8% entries with 1:3 risk reward. No live orders."}
             </p>
           </div>
         )}

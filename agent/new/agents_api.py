@@ -339,9 +339,10 @@ def health() -> dict[str, Any]:
             "fib-ohlc": {
                 "chat": "/fib-ohlc/chat",
                 "paper": "/fib-ohlc/paper",
+                "live": "/fib-ohlc/live",
                 "backtest": "/fib-ohlc/backtest",
-                "mode": "paper",
-                "execution": "yahoo daily OHLC fib 61.8% · 1:3 R:R paper",
+                "mode": "paper+aomi-live-allowlist",
+                "execution": "yahoo daily OHLC fib 61.8% · 1:3 R:R · paper default · Aomi live for allowlisted wallets",
             },
         },
         "aomi_configured": aomi_configured(),
@@ -668,13 +669,35 @@ class FibBody(BaseModel):
 
 @app.get("/fib-ohlc/health")
 def fib_ohlc_health() -> dict[str, Any]:
+    from aomi_config import FIB_LIVE_WALLETS
+
     return {
         "status": "ok",
         "agent": "fib-ohlc",
-        "mode": "paper+backtest",
+        "mode": "paper+aomi-live-allowlist",
         "default_asset": "BTC",
         "risk_reward": "1:3",
         "fib_entry": 0.618,
+        "live_wallets": sorted(FIB_LIVE_WALLETS),
+        "execution": "aomi",
+    }
+
+
+@app.get("/fib-ohlc/mode")
+def fib_ohlc_mode(auth_wallet: str = Depends(require_wallet_session)) -> dict[str, Any]:
+    from fib_ohlc_strategy import live_enabled_for
+
+    live = live_enabled_for(auth_wallet)
+    return {
+        "wallet": auth_wallet,
+        "live": live,
+        "mode": "live" if live else "paper",
+        "execution": "aomi" if live else "paper",
+        "note": (
+            "Live Fib trades route through Aomi agent chat + your bound spend wallet."
+            if live
+            else "Paper simulation only for this wallet."
+        ),
     }
 
 
@@ -707,6 +730,29 @@ def fib_ohlc_paper(
         lookback_days=body.lookback_days,
     )
     if result.get("error"):
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
+
+@app.post("/fib-ohlc/live")
+def fib_ohlc_live(
+    body: FibBody,
+    auth_wallet: str = Depends(require_wallet_session),
+) -> dict[str, Any]:
+    from fib_ohlc_strategy import live_enabled_for, run_live
+
+    if not live_enabled_for(auth_wallet):
+        raise HTTPException(
+            status_code=403,
+            detail="Live Fib trading is not enabled for this wallet. Use paper mode.",
+        )
+    result = run_live(
+        wallet=auth_wallet,
+        asset=body.asset,
+        notional_usd=body.notional_usd,
+        lookback_days=body.lookback_days,
+    )
+    if result.get("error") and not result.get("reply"):
         raise HTTPException(status_code=400, detail=result["error"])
     return result
 
@@ -749,11 +795,19 @@ def fib_ohlc_chat(
         raise HTTPException(status_code=403, detail=access_error)
     user_message = body.message.strip()
     try:
-        reply, actions = run_chat(auth_wallet, user_message)
+        reply, actions, next_sid = run_chat(
+            auth_wallet,
+            user_message,
+            session_id=session_id,
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-    append_chat_messages(session_id, user_message, reply, actions, user_wallet=auth_wallet)
-    return ChatResponse(reply=reply, session_id=session_id, actions=actions)
+    sid = str(next_sid or session_id)
+    try:
+        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+    except Exception:
+        pass
+    return ChatResponse(reply=reply, session_id=sid, actions=actions)
 
 
 @app.get("/v1/custom-instructions/{agent_type}")

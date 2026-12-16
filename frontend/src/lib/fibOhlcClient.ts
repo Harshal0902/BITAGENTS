@@ -102,6 +102,14 @@ async function call<T>(
   return data as T;
 }
 
+export type FibMode = {
+  wallet: string;
+  live: boolean;
+  mode: "live" | "paper";
+  execution: "aomi" | "paper";
+  note?: string;
+};
+
 export const fibOhlcApi = {
   inspect: (token: string, asset: string, lookbackDays = 120) =>
     call<FibInspect>(`/inspect?asset=${encodeURIComponent(asset)}&lookback_days=${lookbackDays}`, {
@@ -109,7 +117,10 @@ export const fibOhlcApi = {
     }),
   paper: (token: string, body: { asset: string; lookback_days?: number; notional_usd?: number }) =>
     call<FibPaperResult>("/paper", { method: "POST", body, token }),
+  live: (token: string, body: { asset: string; lookback_days?: number; notional_usd?: number }) =>
+    call<Record<string, unknown>>("/live", { method: "POST", body, token }),
   backtest: (token: string, body: { asset: string; lookback_days?: number; notional_usd?: number }) =>
     call<FibBacktestResult>("/backtest", { method: "POST", body, token }),
   book: (token: string) => call<FibBook>("/book", { token }),
+  mode: (token: string) => call<FibMode>("/mode", { token }),
 };
