@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Optional
 
 from aomi_client_api import aomi_request, resolve_agent_bearer, resolve_pipeline_bearer
@@ -16,6 +18,52 @@ def explorer_tx(signature: str) -> str:
     if cluster == "mainnet":
         return f"https://explorer.solana.com/tx/{signature}"
     return f"https://explorer.solana.com/tx/{signature}?cluster={cluster}"
+
+
+def json_safe(value: Any) -> Any:
+    """Make DB rows / nested results JSON-serializable for chat actions + Postgres."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [json_safe(v) for v in value]
+    return str(value)
+
+
+def binding_summary(binding: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if not isinstance(binding, dict):
+        return None
+    keys = (
+        "owner_wallet",
+        "agent_id",
+        "status",
+        "aomi_wallet_address",
+        "aomi_wallet_id",
+        "aomi_wallet_ref",
+        "aomi_wallet_name",
+    )
+    return {k: json_safe(binding.get(k)) for k in keys if binding.get(k) is not None}
+
+
+def _page_session(page: dict[str, Any]) -> Optional[str]:
+    for key in ("session_id", "sessionId"):
+        val = page.get(key)
+        if isinstance(val, str) and val:
+            return val
+    return None
+
+
+def _page_cursor(page: dict[str, Any]) -> Optional[str]:
+    for key in ("cursor", "next_cursor", "nextCursor"):
+        val = page.get(key)
+        if isinstance(val, str) and val:
+            return val
+    return None
 
 
 def run_aomi_agent_turn(
@@ -55,7 +103,8 @@ def run_aomi_agent_turn(
     if wallet_id and str(wallet_id).startswith("w_"):
         user_state["wallet_pick"] = {"svm": str(wallet_id)}
     body: dict[str, Any] = {"message": message, "userState": user_state}
-    if session_id:
+    # Only continue real Aomi sessions; marketplace UUIDs must not be sent as sessionId.
+    if session_id and str(session_id).startswith("agent_"):
         body["sessionId"] = session_id
     page = aomi_request(
         "POST",
@@ -67,7 +116,7 @@ def run_aomi_agent_turn(
     if page.get("error"):
         return {
             "error": page["error"],
-            "detail": page.get("detail"),
+            "detail": json_safe(page.get("detail")),
             "aomi_wallet": payer,
             "aomi_wallet_kind": spend_kind,
             "intent": intent,
@@ -82,8 +131,8 @@ def run_aomi_agent_turn(
     sign_urls: list[str] = []
     pending_actions = 0
     needs_manual_sign = False
-    session = page.get("session_id")
-    cursor = page.get("cursor")
+    session = _page_session(page)
+    cursor = _page_cursor(page)
     events = list(page.get("events") or [])
     commits = list(page.get("commits") or [])
     sign_prefix = f"{AOMI_PORTAL_URL}/sign/"
@@ -99,6 +148,8 @@ def run_aomi_agent_turn(
                 for part in content.replace(")", " ").replace("(", " ").split():
                     if "/sign/" in part and part.startswith("http"):
                         sign_urls.append(part.rstrip(".,"))
+                    elif part.startswith(sign_prefix):
+                        sign_urls.append(part.rstrip(".,"))
             if event.get("type") == "error" and event.get("message"):
                 texts.append(str(event["message"]))
             if event.get("type") == "action":
@@ -110,73 +161,89 @@ def run_aomi_agent_turn(
                     val = req.get(key) if isinstance(req, dict) else None
                     if isinstance(val, str) and len(val) > 40:
                         signatures.append(val)
+                result = event.get("result") if isinstance(event.get("result"), dict) else {}
+                for leg in result.get("legs") or []:
+                    if isinstance(leg, dict) and isinstance(leg.get("transactionId"), str):
+                        signatures.append(leg["transactionId"])
         for commit in cms:
             if not isinstance(commit, dict):
                 continue
             if str(commit.get("state") or "") == "needs_signature":
                 needs_manual_sign = True
-                cid = commit.get("commit_id")
+                cid = commit.get("commit_id") or commit.get("commitId")
                 if isinstance(cid, str) and cid:
                     sign_urls.append(f"{sign_prefix}{cid}")
+            mode = str(commit.get("signing_mode") or commit.get("signingMode") or "").lower()
+            if mode in ("manual", "auto-approve", "auto_approve"):
+                needs_manual_sign = True
             for key in ("signature", "transactionId", "tx_signature"):
                 val = commit.get(key)
                 if isinstance(val, str) and len(val) > 40:
                     signatures.append(val)
 
     _ingest(events, commits)
-    for _ in range(18):
+    # Match 0_aomi_test: long-poll until the agent turn completes (message lands async).
+    for _ in range(12):
         if signatures and not pending_actions and not needs_manual_sign:
             break
-        if not cursor or not session:
+        if needs_manual_sign and texts:
             break
-        follow = aomi_request(
-            "GET",
-            f"/v1/agent/chat?sessionId={session}&cursor={cursor}",
-            token=agent_token,
-        )
+        if not session:
+            break
+        pending_actions = 0
+        path = f"/v1/agent/chat/{session}?wait=8000"
+        if cursor:
+            path = f"{path}&cursor={cursor}"
+        follow = aomi_request("GET", path, token=agent_token)
         if follow.get("error"):
             break
-        cursor = follow.get("cursor") or cursor
-        session = follow.get("session_id") or session
+        cursor = _page_cursor(follow) or cursor
+        session = _page_session(follow) or session
         more_events = list(follow.get("events") or [])
         more_commits = list(follow.get("commits") or [])
-        if not more_events and not more_commits:
-            break
         _ingest(more_events, more_commits)
+        states = [
+            e.get("state")
+            for e in more_events
+            if isinstance(e, dict) and e.get("type") == "turn_state_changed"
+        ]
+        if "complete" in states or "completed" in states or "failed" in states:
+            if texts or signatures or needs_manual_sign:
+                break
+        if not more_events and texts and not pending_actions:
+            break
 
-    sig = signatures[0] if signatures else None
-    reply = "\n".join(texts).strip()
-    if sig:
-        return {
-            "status": "sent",
-            "sign_mode": "aomi_auto",
-            "signature": sig,
-            "explorer_url": explorer_tx(sig),
-            "reply": reply,
-            "aomi_wallet": payer,
-            "aomi_wallet_kind": spend_kind,
-            "aomi_session_id": session,
-            "intent": intent,
-        }
-    if sign_urls or needs_manual_sign:
-        return {
-            "status": "needs_signature",
-            "sign_url": sign_urls[0] if sign_urls else None,
-            "sign_urls": sign_urls,
-            "error": reply or "Needs signature on the Aomi portal.",
-            "reply": reply,
-            "aomi_wallet": payer,
-            "aomi_wallet_kind": spend_kind,
-            "aomi_session_id": session,
-            "intent": intent,
-        }
-    return {
-        "status": "answered",
-        "reply": reply or "Aomi agent finished with no further action.",
+    signatures = list(dict.fromkeys(signatures))
+    sign_urls = list(dict.fromkeys(sign_urls))
+    reply = "\n".join(dict.fromkeys(texts)).strip()
+    base = {
         "aomi_wallet": payer,
         "aomi_wallet_kind": spend_kind,
         "aomi_session_id": session,
         "intent": intent,
+        "reply": reply,
+    }
+    if signatures:
+        sig = signatures[0]
+        return {
+            **base,
+            "status": "sent",
+            "sign_mode": "aomi_auto",
+            "signature": sig,
+            "explorer_url": explorer_tx(sig),
+        }
+    if sign_urls or needs_manual_sign:
+        return {
+            **base,
+            "status": "needs_signature",
+            "sign_url": sign_urls[0] if sign_urls else None,
+            "sign_urls": sign_urls,
+            "error": reply or "Needs signature on the Aomi portal.",
+        }
+    return {
+        **base,
+        "status": "answered",
+        "reply": reply or "Aomi agent finished with no further action.",
     }
 
 
@@ -261,5 +328,5 @@ def prepare_agent_intent(
         session_id=session_id,
     )
     result["agent_id"] = agent_id
-    result["binding"] = resolved.get("binding")
-    return result
+    result["binding"] = binding_summary(resolved.get("binding"))
+    return json_safe(result)

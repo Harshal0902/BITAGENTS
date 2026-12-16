@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from aomi_transfer import prepare_agent_intent
+from aomi_transfer import binding_summary, json_safe, prepare_agent_intent
 from aomi_wallets import ensure_binding, normalize_agent_id
 
 
@@ -18,7 +18,8 @@ def run_aomi_marketplace_chat(
     agent_id = normalize_agent_id(agent_id)
     ensured = ensure_binding(user_wallet, agent_id)
     if ensured.get("need_device_oauth") or (
-        ensured.get("status") == "provisioning" and not (ensured.get("binding") or {}).get("aomi_wallet_address")
+        ensured.get("status") == "provisioning"
+        and not (ensured.get("binding") or {}).get("aomi_wallet_address")
     ):
         hint = ensured.get("hint") or ensured.get("error") or ensured.get("message")
         reply = (
@@ -30,15 +31,29 @@ def run_aomi_marketplace_chat(
         return {
             "reply": reply,
             "session_id": session_id or user_wallet,
-            "actions": [{"tool": "aomi_provisioning", "result": ensured}],
+            "actions": [
+                {
+                    "tool": "aomi_provisioning",
+                    "result": json_safe(
+                        {
+                            "status": ensured.get("status"),
+                            "need_device_oauth": ensured.get("need_device_oauth"),
+                            "hint": ensured.get("hint"),
+                            "binding": binding_summary(ensured.get("binding")),
+                        }
+                    ),
+                }
+            ],
         }
 
+    # Marketplace UUIDs are for our DB only; continue Aomi sessions when we have one.
+    aomi_sid = session_id if session_id and str(session_id).startswith("agent_") else None
     result = prepare_agent_intent(
         wallet=user_wallet,
         message=message,
         agent_id=agent_id,
         intent="agent",
-        session_id=session_id,
+        session_id=aomi_sid,
     )
     sid = str(result.get("aomi_session_id") or session_id or user_wallet)
 
@@ -71,6 +86,9 @@ def run_aomi_marketplace_chat(
         reply = str(result["error"])
         if result.get("hint"):
             reply += f"\n\n{result['hint']}"
+        detail = result.get("detail")
+        if detail and str(detail) not in reply:
+            reply += f"\n\n{detail}"
         return {
             "reply": reply,
             "session_id": sid,

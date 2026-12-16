@@ -574,7 +574,11 @@ def dca_chat(
     reply = str(result.get("reply") or "")
     actions = result.get("actions") or []
     sid = str(result.get("session_id") or session_id)
-    append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+    try:
+        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+    except Exception:
+        # Chat reply must still reach the client even if history persist fails.
+        pass
     return ChatResponse(reply=reply, session_id=sid, actions=actions)
 
 
@@ -612,7 +616,11 @@ def _market_chat(slug: str, body: ChatRequest, auth_wallet: str) -> ChatResponse
     reply = str(result.get("reply") or "")
     actions = result.get("actions") or []
     sid = str(result.get("session_id") or session_id)
-    append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+    try:
+        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+    except Exception:
+        # Chat reply must still reach the client even if history persist fails.
+        pass
     return ChatResponse(reply=reply, session_id=sid, actions=actions)
 
 

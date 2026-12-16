@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getAuthToken, isMarketAgentSlug, proxyMarketAgentChat } from "@/server/agentsApiProxy";
 
+// Aomi chat long-polls for agent replies; keep the route alive for the full turn.
+export const maxDuration = 120;
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ slug: string }> }

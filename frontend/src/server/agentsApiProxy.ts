@@ -103,6 +103,9 @@ export async function proxyDcaAuthMe(authToken: string): Promise<Response> {
   return proxyAgentsAuthMe(authToken);
 }
 
+// Aomi agent turns long-poll (~wait=8s × N). Keep proxy alive for the full turn.
+const AOMI_CHAT_TIMEOUT_MS = 120_000;
+
 export async function proxyDcaChat(
   body: { message: string; session_id?: string },
   authToken: string
@@ -111,6 +114,7 @@ export async function proxyDcaChat(
     method: "POST",
     headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(AOMI_CHAT_TIMEOUT_MS),
   });
 }
 
@@ -367,6 +371,7 @@ export async function proxyMarketAgentChat(
     method: "POST",
     headers: buildHeaders(authToken, { "Content-Type": "application/json" }),
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(AOMI_CHAT_TIMEOUT_MS),
   });
 }
 

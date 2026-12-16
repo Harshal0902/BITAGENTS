@@ -35,12 +35,14 @@ def aomi_request(
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key[:160]
     try:
+        # Long-poll GETs use ?wait=8000; allow headroom beyond that.
+        timeout = 90 if method.upper() == "GET" else 60
         res = requests.request(
             method,
             url,
             headers=headers,
             json=body if method.upper() != "GET" else None,
-            timeout=60,
+            timeout=timeout,
         )
     except requests.RequestException as exc:
         return {"error": f"Aomi request failed: {exc}"}
