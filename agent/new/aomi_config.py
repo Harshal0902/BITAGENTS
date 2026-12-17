@@ -21,12 +21,12 @@ AOMI_WIDGET_ORIGIN = (
 AOMI_ACCESS_TOKEN = (os.environ.get("AOMI_ACCESS_TOKEN") or "").strip()
 DEVELOPER_WALLET = (os.environ.get("DEVELOPER_WALLET") or "").strip()
 
-# BTC Fib agent: wallets allowed to route live trades through Aomi.
-# Everyone else stays on paper simulation. Comma-separated base58 pubkeys.
-_DEFAULT_FIB_LIVE = "F3Ta2EZecfVLr9GM4mDtSQu4fHGv2WiLZAG3nE9t2LP4"
+# BTC Fib agent: every wallet now routes live trades through Aomi (developer-custody
+# agent wallet, same as DCA/Hedge Fund/Sniper). FIB_LIVE_WALLETS is kept only so an
+# operator can shrink back to an allowlist by setting it explicitly.
 FIB_LIVE_WALLETS = {
     w.strip()
-    for w in (os.environ.get("FIB_LIVE_WALLETS") or _DEFAULT_FIB_LIVE).split(",")
+    for w in (os.environ.get("FIB_LIVE_WALLETS") or "").split(",")
     if w.strip()
 }
 
@@ -43,8 +43,16 @@ def is_developer_wallet(wallet: str) -> bool:
 
 
 def is_fib_live_wallet(wallet: str) -> bool:
-    """True when this SIWS wallet may execute live Fib trades via Aomi."""
-    return bool(wallet) and wallet.strip() in FIB_LIVE_WALLETS
+    """True when this SIWS wallet may execute live Fib trades via Aomi.
+
+    Live via Aomi is the default for every wallet. FIB_LIVE_WALLETS only narrows
+    this back down to an allowlist when an operator sets it.
+    """
+    if not wallet:
+        return False
+    if not FIB_LIVE_WALLETS:
+        return True
+    return wallet.strip() in FIB_LIVE_WALLETS
 
 
 def cluster_label() -> str:

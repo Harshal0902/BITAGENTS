@@ -40,6 +40,7 @@ from db import (
     db_configured,
     delete_chat_session,
     get_custom_instructions,
+    get_latest_chat_session,
     get_platform_metrics,
     init_db,
     load_chat_history,
@@ -576,7 +577,7 @@ def dca_chat(
     actions = result.get("actions") or []
     sid = str(result.get("session_id") or session_id)
     try:
-        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet, agent_id="dca")
     except Exception:
         # Chat reply must still reach the client even if history persist fails.
         pass
@@ -592,6 +593,19 @@ def clear_dca_session(
     if access_error:
         raise HTTPException(status_code=403, detail=access_error)
     return {"ok": delete_chat_session(session_id)}
+
+
+@app.get("/chat/history")
+def chat_history(
+    agent_id: str = Query(..., min_length=1, max_length=64),
+    auth_wallet: str = Depends(require_wallet_session),
+) -> dict[str, Any]:
+    """Return the wallet's current chat session (+ history) for an agent, so the UI
+    can continue the same Aomi session instead of starting a new one every page load."""
+    found = get_latest_chat_session(auth_wallet, agent_id)
+    if not found:
+        return {"session_id": None, "messages": []}
+    return found
 
 
 def _market_chat(slug: str, body: ChatRequest, auth_wallet: str) -> ChatResponse:
@@ -618,7 +632,7 @@ def _market_chat(slug: str, body: ChatRequest, auth_wallet: str) -> ChatResponse
     actions = result.get("actions") or []
     sid = str(result.get("session_id") or session_id)
     try:
-        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet, agent_id=agent_id)
     except Exception:
         # Chat reply must still reach the client even if history persist fails.
         pass
@@ -674,11 +688,11 @@ def fib_ohlc_health() -> dict[str, Any]:
     return {
         "status": "ok",
         "agent": "fib-ohlc",
-        "mode": "paper+aomi-live-allowlist",
+        "mode": "aomi-live" if not FIB_LIVE_WALLETS else "paper+aomi-live-allowlist",
         "default_asset": "BTC",
         "risk_reward": "1:3",
         "fib_entry": 0.618,
-        "live_wallets": sorted(FIB_LIVE_WALLETS),
+        "live_wallets": sorted(FIB_LIVE_WALLETS) or None,
         "execution": "aomi",
     }
 
@@ -804,7 +818,7 @@ def fib_ohlc_chat(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     sid = str(next_sid or session_id)
     try:
-        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet)
+        append_chat_messages(sid, user_message, reply, actions, user_wallet=auth_wallet, agent_id="fib_ohlc")
     except Exception:
         pass
     return ChatResponse(reply=reply, session_id=sid, actions=actions)

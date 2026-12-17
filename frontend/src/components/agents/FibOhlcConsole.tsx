@@ -4,8 +4,11 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "@/components/AppShell";
 import { LegalSignInNotice } from "@/components/legal/LegalSignInNotice";
 import { useDcaWalletAuth } from "@/hooks/useDcaWalletAuth";
+import { useChatHistory } from "@/hooks/useChatHistory";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { fibOhlcApi, type FibBook } from "@/lib/fibOhlcClient";
+
+const HISTORY_PREVIEW_COUNT = 4;
 
 type ChatMessage = {
   id: string;
@@ -41,16 +44,17 @@ export function FibOhlcConsole() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState<string | undefined>();
+  const { sessionId, setSessionId, history, clearHistory } = useChatHistory("fib_ohlc", token);
   const [liveMode, setLiveMode] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "intro",
       role: "assistant",
       content:
-        "Connected to the BTC Fibonacci Agent. Ask for a setup, run a paper trade, or backtest. Default asset is BTC. Risk:reward is 1:3. Live Aomi trades are allowlist-only.",
+        "Connected to the BTC Fibonacci Agent. Ask for a setup, run a trade via Aomi, or backtest. Default asset is BTC. Risk:reward is 1:3.",
     },
   ]);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const [actions, setActions] = useState<ActionRow[]>([]);
   const [book, setBook] = useState<FibBook | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -60,6 +64,37 @@ export function FibOhlcConsole() {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
+
+  useEffect(() => {
+    if (history.length === 0) return;
+    setMessages((current) => {
+      if (current.some((m) => m.id.startsWith("history-"))) return current;
+      const introMsg = current.find((m) => m.id === "intro");
+      const historyMsgs = history.map((m, i) => ({
+        id: `history-${i}`,
+        role: m.role,
+        content: m.content,
+      }));
+      return introMsg ? [introMsg, ...historyMsgs] : historyMsgs;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
+
+  const hiddenHistoryCount = Math.max(0, history.length - HISTORY_PREVIEW_COUNT);
+  const visibleMessages =
+    !historyExpanded && hiddenHistoryCount > 0
+      ? messages.filter((m) => {
+          if (!m.id.startsWith("history-")) return true;
+          const index = Number(m.id.slice("history-".length));
+          return index >= hiddenHistoryCount;
+        })
+      : messages;
+
+  async function handleClearHistory() {
+    await clearHistory();
+    setHistoryExpanded(false);
+    setMessages((current) => current.filter((m) => m.id === "intro"));
+  }
 
   useEffect(() => {
     if (!token) {
@@ -76,22 +111,7 @@ export function FibOhlcConsole() {
         ]);
         if (cancelled) return;
         setBook(bookData);
-        const live = Boolean(modeData?.live);
-        setLiveMode(live);
-        if (live) {
-          setMessages((current) => {
-            if (current.some((m) => m.id === "live-intro")) return current;
-            return [
-              ...current,
-              {
-                id: "live-intro",
-                role: "assistant",
-                content:
-                  "Your wallet is on the live allowlist. Say `run live trade on BTC` to execute via Aomi, or keep using paper/backtest.",
-              },
-            ];
-          });
-        }
+        setLiveMode(Boolean(modeData?.live ?? true));
       } catch {
         if (!cancelled) {
           setBook(null);
@@ -172,21 +192,44 @@ export function FibOhlcConsole() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title="Command BTC Fibonacci Agent" className="lg:col-span-2">
           <div
-            className={`mb-3 inline-flex border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] ${liveMode
+            className={`mb-3 inline-flex border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] ${
+              liveMode
                 ? "border-warn/50 text-warn"
                 : "border-signal/50 text-signal"
-              }`}
+            }`}
           >
-            {liveMode ? "Live via Aomi (allowlist)" : "Paper mode"}
+            {liveMode ? "Live via Aomi" : "Paper mode"}
           </div>
+          {hiddenHistoryCount > 0 && !historyExpanded && (
+            <div className="mb-3 flex items-center justify-between gap-2 border border-grid/60 bg-surface/20 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+              <span>{hiddenHistoryCount} earlier message{hiddenHistoryCount === 1 ? "" : "s"} hidden</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHistoryExpanded(true)}
+                  className="border border-grid px-2 py-1 hover:border-signal hover:text-foreground"
+                >
+                  Show earlier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleClearHistory()}
+                  className="border border-warn/40 px-2 py-1 text-warn hover:border-warn"
+                >
+                  Clear previous messages
+                </button>
+              </div>
+            </div>
+          )}
           <div className="flex max-h-[420px] flex-col gap-4 overflow-y-auto pr-1">
-            {messages.map((msg) => (
+            {visibleMessages.map((msg) => (
               <div
                 key={msg.id}
-                className={`rounded border px-4 py-3 text-sm leading-relaxed ${msg.role === "user"
+                className={`rounded border px-4 py-3 text-sm leading-relaxed ${
+                  msg.role === "user"
                     ? "border-grid bg-surface/60 text-foreground"
                     : "border-signal/30 bg-surface/30 text-muted-foreground"
-                  }`}
+                }`}
               >
                 <div className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-signal">
                   {msg.role === "user" ? "You" : "Agent"}

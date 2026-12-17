@@ -118,6 +118,21 @@ export async function proxyDcaChat(
   });
 }
 
+export async function proxyChatHistory(agentId: string, authToken: string): Promise<Response> {
+  const params = new URLSearchParams({ agent_id: agentId });
+  return fetch(`${getAgentsBaseUrl()}/chat/history?${params}`, {
+    cache: "no-store",
+    headers: buildHeaders(authToken),
+  });
+}
+
+export async function proxyDeleteChatSession(sessionId: string, authToken: string): Promise<Response> {
+  return fetch(`${getAgentsBaseUrl()}/chat/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+    headers: buildHeaders(authToken),
+  });
+}
+
 export async function proxyDcaWalletAgent(authToken: string): Promise<Response> {
   return fetch(`${getAgentsBaseUrl()}/wallet/agent`, {
     cache: "no-store",

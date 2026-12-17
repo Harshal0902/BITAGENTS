@@ -127,6 +127,8 @@ SCHEMA_STATEMENTS = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_wallet ON chat_sessions (user_wallet)",
+    "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS agent_id VARCHAR(64)",
+    "CREATE INDEX IF NOT EXISTS idx_chat_sessions_wallet_agent ON chat_sessions (user_wallet, agent_id)",
     """
     CREATE TABLE IF NOT EXISTS chat_messages (
         id              BIGSERIAL PRIMARY KEY,
@@ -1495,20 +1497,25 @@ def insert_ledger_entry(record: dict[str, Any]) -> bool:
 
 # ─── Chat sessions ────────────────────────────────────────────────────────────
 
-def ensure_chat_session(session_id: str, user_wallet: Optional[str] = None) -> str:
+def ensure_chat_session(
+    session_id: str,
+    user_wallet: Optional[str] = None,
+    agent_id: Optional[str] = None,
+) -> str:
     init_db()
     sid = session_id.strip()
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO chat_sessions (id, user_wallet)
-                VALUES (%s, %s)
+                INSERT INTO chat_sessions (id, user_wallet, agent_id)
+                VALUES (%s, %s, %s)
                 ON CONFLICT (id) DO UPDATE SET
                     user_wallet = COALESCE(EXCLUDED.user_wallet, chat_sessions.user_wallet),
+                    agent_id = COALESCE(EXCLUDED.agent_id, chat_sessions.agent_id),
                     updated_at = NOW()
                 """,
-                (sid, user_wallet.strip() if user_wallet else None),
+                (sid, user_wallet.strip() if user_wallet else None, agent_id.strip() if agent_id else None),
             )
     return sid
 
@@ -1557,9 +1564,10 @@ def append_chat_messages(
     assistant_content: str,
     actions: Optional[list[dict[str, Any]]] = None,
     user_wallet: Optional[str] = None,
+    agent_id: Optional[str] = None,
 ) -> None:
     init_db()
-    ensure_chat_session(session_id, user_wallet)
+    ensure_chat_session(session_id, user_wallet, agent_id)
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -1577,9 +1585,36 @@ def append_chat_messages(
                 (session_id, assistant_content, Json(actions or [])),
             )
             cur.execute(
-                "UPDATE chat_sessions SET updated_at = NOW(), user_wallet = COALESCE(%s, user_wallet) WHERE id = %s",
-                (user_wallet.strip() if user_wallet else None, session_id),
+                """
+                UPDATE chat_sessions
+                SET updated_at = NOW(),
+                    user_wallet = COALESCE(%s, user_wallet),
+                    agent_id = COALESCE(%s, agent_id)
+                WHERE id = %s
+                """,
+                (user_wallet.strip() if user_wallet else None, agent_id.strip() if agent_id else None, session_id),
             )
+
+
+def get_latest_chat_session(user_wallet: str, agent_id: str) -> Optional[dict[str, Any]]:
+    """Return the most recently active chat session (+ history) for a wallet/agent pair."""
+    init_db()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id FROM chat_sessions
+                WHERE user_wallet = %s AND agent_id = %s
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                (user_wallet.strip(), agent_id.strip()),
+            )
+            row = cur.fetchone()
+    if not row:
+        return None
+    session_id = str(row["id"])
+    return {"session_id": session_id, "messages": load_chat_history(session_id)}
 
 
 def delete_chat_session(session_id: str) -> bool:

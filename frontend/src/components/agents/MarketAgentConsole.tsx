@@ -10,7 +10,10 @@ import {
 } from "@/lib/dcaActionResults";
 import { mapApiActions, type AgentAction } from "@/lib/dcaAgentClient";
 import { useDcaWalletAuth } from "@/hooks/useDcaWalletAuth";
+import { useChatHistory } from "@/hooks/useChatHistory";
 import { useWallet } from "@solana/wallet-adapter-react";
+
+const HISTORY_PREVIEW_COUNT = 4;
 
 type ChatMessage = {
   id: string;
@@ -42,10 +45,12 @@ export function MarketAgentConsole({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState<string | undefined>();
+  const agentId = slug === "hedge-fund" ? "hedge_fund" : slug;
+  const { sessionId, setSessionId, history, clearHistory } = useChatHistory(agentId, token);
   const [messages, setMessages] = useState<ChatMessage[]>([
     { id: "intro", role: "assistant", content: intro },
   ]);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const [actions, setActions] = useState<AgentAction[]>([]);
   const [wallet, setWallet] = useState<AgentWallet | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -55,6 +60,37 @@ export function MarketAgentConsole({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
+
+  useEffect(() => {
+    if (history.length === 0) return;
+    setMessages((current) => {
+      if (current.some((m) => m.id.startsWith("history-"))) return current;
+      const introMsg = current.find((m) => m.id === "intro");
+      const historyMsgs = history.map((m, i) => ({
+        id: `history-${i}`,
+        role: m.role,
+        content: m.content,
+      }));
+      return introMsg ? [introMsg, ...historyMsgs] : historyMsgs;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
+
+  const hiddenHistoryCount = Math.max(0, history.length - HISTORY_PREVIEW_COUNT);
+  const visibleMessages =
+    !historyExpanded && hiddenHistoryCount > 0
+      ? messages.filter((m) => {
+          if (!m.id.startsWith("history-")) return true;
+          const index = Number(m.id.slice("history-".length));
+          return index >= hiddenHistoryCount;
+        })
+      : messages;
+
+  async function handleClearHistory() {
+    await clearHistory();
+    setHistoryExpanded(false);
+    setMessages([{ id: "intro", role: "assistant", content: intro }]);
+  }
 
   useEffect(() => {
     if (!token) {
@@ -157,8 +193,29 @@ export function MarketAgentConsole({
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Panel title={`Command ${title}`} className="lg:col-span-2">
+          {hiddenHistoryCount > 0 && !historyExpanded && (
+            <div className="mb-3 flex items-center justify-between gap-2 border border-grid/60 bg-surface/20 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+              <span>{hiddenHistoryCount} earlier message{hiddenHistoryCount === 1 ? "" : "s"} hidden</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHistoryExpanded(true)}
+                  className="border border-grid px-2 py-1 hover:border-signal hover:text-foreground"
+                >
+                  Show earlier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleClearHistory()}
+                  className="border border-warn/40 px-2 py-1 text-warn hover:border-warn"
+                >
+                  Clear previous messages
+                </button>
+              </div>
+            </div>
+          )}
           <div className="flex max-h-[420px] flex-col gap-4 overflow-y-auto pr-1">
-            {messages.map((msg) => (
+            {visibleMessages.map((msg) => (
               <div
                 key={msg.id}
                 className={`rounded border px-4 py-3 text-sm leading-relaxed ${

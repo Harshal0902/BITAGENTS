@@ -7,8 +7,9 @@ Rules:
 - Stop at the day extreme (low for longs, high for shorts).
 - Take profit at 3R so one win covers three equal losses (risk:reward = 1:3).
 - Default asset: BTC.
-- Live execution: Aomi agent chat for wallets in FIB_LIVE_WALLETS only.
-  All other wallets stay on paper simulation.
+- Live execution: Aomi agent chat + the wallet's bound Aomi agent wallet (same
+  developer-custody model as DCA/Hedge Fund/Sniper). Paper mode stays available
+  for anyone who explicitly asks to simulate instead.
 """
 
 from __future__ import annotations
