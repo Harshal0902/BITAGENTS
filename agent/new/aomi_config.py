@@ -13,8 +13,16 @@ load_dotenv(_REPO / ".env")
 load_dotenv(_REPO / ".env.local", override=True)
 load_dotenv(_ROOT / ".env", override=True)
 
-AOMI_API_URL = (os.environ.get("AOMI_API_URL") or "https://aomi.chat").rstrip("/")
-AOMI_PORTAL_URL = (os.environ.get("AOMI_PORTAL_URL") or AOMI_API_URL).rstrip("/")
+def _clean_aomi_origin(raw: str) -> str:
+    """Normalize host URL - strip trailing slash and accidental /v1 suffix."""
+    value = (raw or "").strip().rstrip("/")
+    if value.lower().endswith("/v1"):
+        value = value[:-3].rstrip("/")
+    return value
+
+
+AOMI_API_URL = _clean_aomi_origin(os.environ.get("AOMI_API_URL") or "https://aomi.chat")
+AOMI_PORTAL_URL = _clean_aomi_origin(os.environ.get("AOMI_PORTAL_URL") or AOMI_API_URL)
 AOMI_WIDGET_ORIGIN = (
     os.environ.get("AOMI_WIDGET_ORIGIN") or "http://localhost:3000"
 ).rstrip("/")

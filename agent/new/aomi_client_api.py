@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import uuid
 from typing import Any, Optional
+from urllib.parse import quote
 
 import requests
 
-from aomi_config import AOMI_API_URL, AOMI_WIDGET_ORIGIN, cluster_label
+from aomi_config import AOMI_API_URL, AOMI_PORTAL_URL, AOMI_WIDGET_ORIGIN, cluster_label
 
 
 def _api_headers(token: Optional[str] = None) -> dict[str, str]:
@@ -35,8 +36,17 @@ def aomi_request(
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key[:160]
     try:
-        # Long-poll GETs use ?wait=8000; allow headroom beyond that.
-        timeout = 90 if method.upper() == "GET" else 60
+        # Keep non-wait GETs snappy so chat POST is never stuck behind poll.
+        if method.upper() == "GET":
+            wait_ms = 0
+            if "wait=" in url:
+                try:
+                    wait_ms = int(url.split("wait=", 1)[1].split("&", 1)[0])
+                except ValueError:
+                    wait_ms = 8000
+            timeout = 15 if wait_ms <= 0 else min(90, max(20, wait_ms // 1000 + 12))
+        else:
+            timeout = 45
         res = requests.request(
             method,
             url,
@@ -185,6 +195,8 @@ def parse_agent_wallet_rows(info: dict[str, Any]) -> list[dict[str, Any]]:
 
 def try_create_agent_wallet(token: str, name: str) -> dict[str, Any]:
     wallet_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"0aomi-wallet:{name.lower()}"))
+    # Aomi's SDK `askMode: "instant"` is create + a separate propose request
+    # (see request_instant_proposal); the create body itself carries no ask mode.
     bodies: list[dict[str, Any]] = [
         {"id": wallet_id, "name": name, "families": ["svm"]},
         {"name": name, "families": ["svm"]},
@@ -231,26 +243,95 @@ def try_create_agent_wallet(token: str, name: str) -> dict[str, Any]:
     return last
 
 
-def set_agent_wallets_instant(token: str, agent_wallet_ids: list[str]) -> dict[str, Any]:
+def set_agent_wallets_instant(
+    token: str,
+    agent_wallet_ids: list[str],
+    *,
+    alt_tokens: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """Set portal ask lane to Instant/Bypass.
+
+    Device-OAuth *agent* grants often 401 on this account endpoint. Try the
+    primary token, then any alternate account/pipeline bearers.
+    """
     ids = [wid for wid in dict.fromkeys(agent_wallet_ids) if wid]
     if not ids:
         return {"ok": True, "updated": [], "skipped": True}
-    body = {"wallets": [{"id": wid, "lane": "instant"} for wid in ids]}
-    updated = aomi_request(
-        "PUT",
-        "/v1/account/connections/portal/wallets",
-        token=token,
-        body=body,
-        idempotency_key=uuid.uuid4().hex,
-    )
-    if updated.get("error"):
+    # Preferred (aomi PR #1084): propose Instant; the wallet admin approves
+    # the returned link once. Falls back to the old owner-only PUT below.
+    proposals = [request_instant_proposal(token, wid) for wid in ids]
+    if all(p.get("ok") for p in proposals):
         return {
+            "ok": True,
+            "pending_approval": True,
+            "approval_urls": [p["approval_url"] for p in proposals],
+        }
+    body = {"wallets": [{"id": wid, "lane": "instant"} for wid in ids]}
+    tokens: list[str] = []
+    for tok in [token, *(alt_tokens or [])]:
+        t = (tok or "").strip()
+        if t and t not in tokens:
+            tokens.append(t)
+    last: dict[str, Any] = {"error": "no token"}
+    for tok in tokens:
+        updated = aomi_request(
+            "PUT",
+            "/v1/account/connections/portal/wallets",
+            token=tok,
+            body=body,
+            idempotency_key=uuid.uuid4().hex,
+        )
+        if not updated.get("error"):
+            return {"ok": True, "updated": ids, "response": updated}
+        last = {
             "error": updated.get("error"),
             "detail": updated.get("detail"),
             "status_code": updated.get("status_code"),
             "requested_ids": ids,
+            "hint": (
+                "Device OAuth often cannot set Instant via API (401 invalid_token). "
+                f"On {AOMI_API_URL}: Settings → Connections → set Instant/Bypass on the "
+                "new agent wallet. Re-Link with Privy portal session if you need API Instant."
+            ),
         }
-    return {"ok": True, "updated": ids, "response": updated}
+        # Retry other tokens only on auth failures.
+        status = int(updated.get("status_code") or 0)
+        if status not in (401, 403):
+            break
+    return last
+
+
+def request_instant_proposal(token: str, wallet_id: str) -> dict[str, Any]:
+    """Propose Instant for this OAuth connection on a wallet (aomi PR #1084).
+
+    Same as the SDK's `requestInstant`. Grants nothing until the wallet admin
+    opens `approval_url` on Aomi and approves; a new proposal replaces a
+    pending one, so callers should not re-propose while one is waiting.
+    """
+    res = aomi_request(
+        "POST",
+        f"/v1/account/agent-wallets/{wallet_id}/policy/propose",
+        token=token,
+        body={"instant_here": True},
+        idempotency_key=uuid.uuid4().hex,
+    )
+    if res.get("error"):
+        return {
+            "error": res.get("error"),
+            "detail": res.get("detail"),
+            "status_code": res.get("status_code"),
+        }
+    rules = res.get("rules") if isinstance(res.get("rules"), dict) else {}
+    pending = rules.get("pending") if isinstance(rules.get("pending"), dict) else {}
+    change_id = str(pending.get("id") or "")
+    if res.get("status") != "waiting" or not change_id:
+        return {"error": "expected a pending Instant approval", "detail": res}
+    path = f"/policy/{quote(change_id, safe='')}"
+    return {
+        "ok": True,
+        "approval_path": path,
+        "approval_url": f"{AOMI_PORTAL_URL.rstrip('/')}{path}",
+    }
 
 
 def provision_named_agent_wallet(token: str, name: str) -> dict[str, Any]:

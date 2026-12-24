@@ -42,12 +42,22 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(data);
   } catch (err) {
-    const detail =
-      err instanceof Error ? err.message : "Cannot reach DCA agent API";
+    const detail = err instanceof Error ? err.message : "Cannot reach DCA agent API";
+    if (/abort|timed?\s*out|timeout|TimeoutError/i.test(detail)) {
+      return NextResponse.json(
+        {
+          reply: "",
+          pending: true,
+          status_hint: "Message sent. Waiting for Aomi…",
+          session_id: body.session_id || null,
+        },
+        { status: 200 }
+      );
+    }
     return NextResponse.json(
       {
         error: "Cannot reach DCA agent API",
-        detail: `${detail}. Start the agent locally: cd agent/new && python agents_api.py`,
+        detail: `${detail}. Check AGENTS_API_URL and that the agents API is up.`,
       },
       { status: 503 }
     );

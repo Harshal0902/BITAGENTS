@@ -487,9 +487,13 @@ def run_live(
     asset: Optional[str] = None,
     notional_usd: float = DEFAULT_NOTIONAL,
     lookback_days: int = DEFAULT_LOOKBACK,
-    session_id: Optional[str] = None,
+    aomi_session_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Compute Fib setup, then ask Aomi to execute live for an allowlisted wallet."""
+    """Compute Fib setup, then ask Aomi to execute live for this wallet.
+
+    `aomi_session_id` must be Aomi's own conversation id from a prior turn (or
+    None), never the caller's marketplace chat_sessions UUID.
+    """
     if not live_enabled_for(wallet):
         return {
             "error": "Live trading is not enabled for this wallet. Paper mode only.",
@@ -518,7 +522,7 @@ def run_live(
         user_wallet=wallet,
         message=prompt,
         agent_id=FIB_AGENT_ID,
-        session_id=session_id,
+        aomi_session_id=aomi_session_id,
     )
     return {
         "mode": "live",
@@ -530,7 +534,7 @@ def run_live(
         "notional_usd": float(notional_usd),
         "aomi": aomi,
         "reply": aomi.get("reply"),
-        "session_id": aomi.get("session_id"),
+        "aomi_session_id": aomi.get("aomi_session_id"),
         "note": "Live via Aomi. Not financial advice.",
     }
 
@@ -539,15 +543,20 @@ def run_chat(
     wallet: str,
     message: str,
     *,
-    session_id: Optional[str] = None,
+    aomi_session_id: Optional[str] = None,
 ) -> tuple[str, list[dict[str, Any]], Optional[str]]:
-    """Fib chat: paper for everyone; Aomi live trades only for allowlisted wallets."""
+    """Fib chat: live via Aomi by default; paper mode on request.
+
+    `aomi_session_id` must be Aomi's own conversation id from a prior turn (or
+    None), never the caller's marketplace chat_sessions UUID. The third return
+    value is the (possibly new) Aomi conversation id the caller should persist.
+    """
     import re
 
     text = (message or "").strip()
     actions: list[dict[str, Any]] = []
     live = live_enabled_for(wallet)
-    sid = session_id
+    sid = aomi_session_id
     if not text:
         hint = (
             "Say an asset (default BTC), then ask to show the Fib setup, run a live trade, or backtest."
@@ -677,10 +686,10 @@ def run_chat(
             asset=asset,
             notional_usd=notional,
             lookback_days=lookback,
-            session_id=sid,
+            aomi_session_id=sid,
         )
-        if result.get("session_id"):
-            sid = str(result["session_id"])
+        if result.get("aomi_session_id"):
+            sid = str(result["aomi_session_id"])
         actions.append(
             {
                 "tool": "aomi_live",

@@ -32,11 +32,12 @@ export async function DELETE(request: Request) {
   }
   const { searchParams } = new URL(request.url);
   const sessionId = searchParams.get("session_id");
+  const agentId = searchParams.get("agent_id");
   if (!sessionId) {
     return NextResponse.json({ error: "session_id is required" }, { status: 400 });
   }
   try {
-    const res = await proxyDeleteChatSession(sessionId, authToken);
+    const res = await proxyDeleteChatSession(sessionId, authToken, agentId);
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
   } catch (err) {

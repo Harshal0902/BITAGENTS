@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { loadAomiChatHistory, type AomiChatMessage } from "@/lib/aomiChatClient";
 
-export type StoredChatMessage = { role: "user" | "assistant"; content: string };
+export type StoredChatMessage = AomiChatMessage;
 
 /**
- * Loads the wallet's existing chat session (if any) for an agent so the console can
- * continue the same Aomi session across page loads instead of starting a new one
- * every time. Also exposes a way to drop the stored history on request.
+ * Loads the sticky Aomi chat history for (wallet, agent). Messages come from
+ * Aomi - we do not store chat bodies in our database.
  */
 export function useChatHistory(agentId: string, token: string | null | undefined) {
   const [sessionId, setSessionId] = useState<string | undefined>();
@@ -23,20 +23,20 @@ export function useChatHistory(agentId: string, token: string | null | undefined
     }
     let cancelled = false;
     void (async () => {
+      let resolvedSessionId: string | undefined;
       try {
-        const res = await fetch(`/api/agents/chat/history?agent_id=${encodeURIComponent(agentId)}`, {
-          cache: "no-store",
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { session_id?: string | null; messages?: StoredChatMessage[] };
-        if (cancelled) return;
-        if (data.session_id) setSessionId(data.session_id);
-        setHistory(data.messages ?? []);
+        const data = await loadAomiChatHistory(agentId, token);
+        if (!cancelled) {
+          if (data.session_id) resolvedSessionId = data.session_id;
+          setHistory(data.messages);
+        }
       } catch {
-        // Best-effort: a fresh session starts normally if history can't be loaded.
+        // Fresh session if Aomi history is unavailable.
       } finally {
-        if (!cancelled) setLoaded(true);
+        if (!cancelled) {
+          setSessionId(resolvedSessionId ?? crypto.randomUUID());
+          setLoaded(true);
+        }
       }
     })();
     return () => {
@@ -48,16 +48,40 @@ export function useChatHistory(agentId: string, token: string | null | undefined
     const currentSessionId = sessionId;
     setHistory([]);
     setSessionId(undefined);
-    if (!token || !currentSessionId) return;
+    setLoaded(false);
+    if (!token || !currentSessionId) {
+      setSessionId(crypto.randomUUID());
+      setLoaded(true);
+      return;
+    }
     try {
-      await fetch(`/api/agents/chat/history?session_id=${encodeURIComponent(currentSessionId)}`, {
+      const params = new URLSearchParams({
+        session_id: currentSessionId,
+        agent_id: agentId,
+      });
+      await fetch(`/api/agents/chat/history?${params}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
     } catch {
-      // Already cleared locally; the stored session may linger server-side, which is fine.
+      // Local clear is enough; next message starts a new Aomi thread.
+    } finally {
+      setSessionId(crypto.randomUUID());
+      setLoaded(true);
     }
-  }, [token, sessionId]);
+  }, [token, sessionId, agentId]);
 
-  return { sessionId, setSessionId, history, loaded, clearHistory };
+  const refreshHistory = useCallback(async () => {
+    if (!token) return [];
+    try {
+      const data = await loadAomiChatHistory(agentId, token);
+      setHistory(data.messages);
+      if (data.session_id) setSessionId(data.session_id);
+      return data.messages;
+    } catch {
+      return history;
+    }
+  }, [token, agentId, history]);
+
+  return { sessionId, setSessionId, history, loaded, clearHistory, refreshHistory };
 }
