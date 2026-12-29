@@ -19,6 +19,7 @@ import {
 } from "@/components/agents/builder/BuilderUi";
 import { LimitsPanel, StrategyPanel } from "@/components/agents/builder/SpecPanels";
 import { LegalSignInNotice } from "@/components/legal/LegalSignInNotice";
+import { AgentWalletDeposit } from "@/components/agents/AgentWalletDeposit";
 import { useDcaWalletAuth } from "@/hooks/useDcaWalletAuth";
 import {
   BuilderApiError,
@@ -910,6 +911,7 @@ function HostedAomiPanel({
               <Field label="On-chain SOL">{wallet.sol ?? "-"}</Field>
               <Field label={`On-chain ${quote}`}>{wallet.cash_usd ?? "-"}</Field>
             </div>
+            <AgentWalletDeposit destination={wallet.address} onDeposited={onExecuted} />
           </div>
         )}
         {liveExecute && token && (
@@ -1099,6 +1101,10 @@ function AomiWalletPanel({
                   <button type="button" onClick={() => void copy(address)} className={`${BTN_GHOST} mt-2`}>
                     {copied ? "Copied" : "Copy address"}
                   </button>
+                  <AgentWalletDeposit
+                    destination={address}
+                    onDeposited={() => setManualTick((tick) => tick + 1)}
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <Field label="On-chain SOL">{state.wallet.sol ?? "-"}</Field>

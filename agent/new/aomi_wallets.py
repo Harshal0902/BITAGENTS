@@ -33,6 +33,8 @@ AGENT_TYPE_MAP = {
     "hedge_fund": "hedge_fund",
     "hedge-fund": "hedge_fund",
     "sniper": "sniper",
+    "fib_ohlc": "fib_ohlc",
+    "fib-ohlc": "fib_ohlc",
     "builder": "builder",
     "transfer": "transfer",
     "jupiter": "jupiter",

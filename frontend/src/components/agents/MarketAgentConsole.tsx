@@ -16,6 +16,7 @@ import { sendAomiAgentChat } from "@/lib/aomiChatClient";
 import { AomiReply } from "@/components/agents/AomiReply";
 import type { AomiReplyReferences } from "@/lib/aomiReply";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { AgentWalletDeposit } from "@/components/agents/AgentWalletDeposit";
 
 const HISTORY_PREVIEW_COUNT = 4;
 
@@ -105,6 +106,19 @@ export function MarketAgentConsole({
     setOpenedHistoryCount(0);
     setHistoryExpanded(false);
     setMessages([{ id: "intro", role: "assistant", content: intro }]);
+  }
+
+  async function refreshWallet() {
+    if (!token) {
+      setWallet(null);
+      return;
+    }
+    const res = await fetch(`/api/agents/${slug}/wallet`, {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return;
+    setWallet((await res.json()) as AgentWallet);
   }
 
   useEffect(() => {
@@ -352,7 +366,7 @@ export function MarketAgentConsole({
       <Panel title="AI Agent wallet">
         {!isAuthenticated && (
           <p className="font-mono text-xs text-muted-foreground">
-            Sign in with your wallet. This agent then creates its own Circle address.
+            Sign in with your wallet. This agent then creates an Aomi wallet bound to you.
           </p>
         )}
         {address && (
@@ -365,6 +379,12 @@ export function MarketAgentConsole({
             <p className="text-muted-foreground">
               Send SOL to this address to fund the agent. Swaps leave only after Aomi simulates them.
             </p>
+            <AgentWalletDeposit
+              destination={address}
+              cluster={cluster}
+              disabled={!isAuthenticated}
+              onDeposited={() => void refreshWallet()}
+            />
           </div>
         )}
       </Panel>

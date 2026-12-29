@@ -10,7 +10,8 @@ import { sendAomiAgentChat } from "@/lib/aomiChatClient";
 import { AomiReply } from "@/components/agents/AomiReply";
 import type { AomiReplyReferences } from "@/lib/aomiReply";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { fibOhlcApi, type FibBook } from "@/lib/fibOhlcClient";
+import { fibOhlcApi, type FibAgentWallet, type FibBook } from "@/lib/fibOhlcClient";
+import { AgentWalletDeposit } from "@/components/agents/AgentWalletDeposit";
 
 const HISTORY_PREVIEW_COUNT = 4;
 
@@ -52,6 +53,8 @@ export function FibOhlcConsole() {
   const { sessionId, setSessionId, history, loaded: historyLoaded, clearHistory } =
     useChatHistory("fib_ohlc", token);
   const [liveMode, setLiveMode] = useState(false);
+  const [agentWallet, setAgentWallet] = useState<FibAgentWallet | null>(null);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "intro",
@@ -113,18 +116,30 @@ export function FibOhlcConsole() {
     if (!token) {
       setBook(null);
       setLiveMode(false);
+      setAgentWallet(null);
+      setWalletError(null);
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
-        const [bookData, modeData] = await Promise.all([
+        const [bookData, modeData, walletData] = await Promise.all([
           fibOhlcApi.book(token),
           fibOhlcApi.mode(token).catch(() => null),
+          fibOhlcApi.wallet(token).catch((err: unknown) => {
+            if (!cancelled) {
+              setWalletError(err instanceof Error ? err.message : "Could not load agent wallet");
+            }
+            return null;
+          }),
         ]);
         if (cancelled) return;
         setBook(bookData);
         setLiveMode(Boolean(modeData?.live ?? true));
+        if (walletData) {
+          setAgentWallet(walletData);
+          setWalletError(null);
+        }
       } catch {
         if (!cancelled) {
           setBook(null);
@@ -136,6 +151,22 @@ export function FibOhlcConsole() {
       cancelled = true;
     };
   }, [token, actions.length]);
+
+  useEffect(() => {
+    if (!token || agentWallet?.agent_wallet) return;
+    const timer = window.setTimeout(() => {
+      void fibOhlcApi
+        .wallet(token)
+        .then((data) => {
+          setAgentWallet(data);
+          setWalletError(null);
+        })
+        .catch((err: unknown) => {
+          setWalletError(err instanceof Error ? err.message : "Could not load agent wallet");
+        });
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [token, agentWallet]);
 
   async function runCommand(command: string) {
     const text = command.trim();
@@ -335,6 +366,40 @@ export function FibOhlcConsole() {
           </div>
         </Panel>
       </div>
+
+      <Panel title="AI Agent wallet">
+        {!isAuthenticated && (
+          <p className="font-mono text-xs text-muted-foreground">
+            Sign in with your wallet. Fib then creates an Aomi wallet bound to you for live trades.
+          </p>
+        )}
+        {isAuthenticated && !agentWallet?.agent_wallet && (
+          <p className="font-mono text-xs text-muted-foreground">
+            {walletError || agentWallet?.balance_error || agentWallet?.hint || "Creating your Aomi agent wallet…"}
+          </p>
+        )}
+        {agentWallet?.agent_wallet && (
+          <div className="space-y-2 font-mono text-xs">
+            <p className="break-all text-foreground">{agentWallet.agent_wallet}</p>
+            <p className="text-muted-foreground">
+              SOL balance: {agentWallet.sol_balance == null ? "-" : agentWallet.sol_balance.toFixed(6)}
+            </p>
+            {agentWallet.balance_error && <p className="text-warn">{agentWallet.balance_error}</p>}
+            <p className="text-muted-foreground">
+              Live Fib trades spend from this assigned Aomi wallet.
+            </p>
+            <AgentWalletDeposit
+              destination={agentWallet.agent_wallet}
+              cluster={agentWallet.cluster}
+              disabled={!token}
+              onDeposited={() => {
+                if (!token) return;
+                void fibOhlcApi.wallet(token).then(setAgentWallet).catch(() => undefined);
+              }}
+            />
+          </div>
+        )}
+      </Panel>
 
       <Panel title={liveMode ? "Paper book · live via Aomi" : "Paper book"}>
         {!isAuthenticated && (

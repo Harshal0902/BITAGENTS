@@ -880,6 +880,39 @@ def fib_ohlc_health() -> dict[str, Any]:
     }
 
 
+@app.get("/fib-ohlc/wallet")
+def fib_ohlc_wallet(auth_wallet: str = Depends(require_wallet_session)) -> dict[str, Any]:
+    """Create or return the Aomi agent wallet bound to this user for Fib live trades."""
+    from aomi_wallets import ensure_aomi_wallet_for_user
+    from dca_agent import SOLANA_CLUSTER, sol_rpc
+
+    aomi = ensure_aomi_wallet_for_user(auth_wallet, "fib_ohlc")
+    pubkey = aomi.get("agent_wallet")
+    sol = None
+    balance_error = None
+    if pubkey:
+        try:
+            sol = int(sol_rpc("getBalance", [pubkey]).get("value") or 0) / 1_000_000_000
+        except Exception as exc:
+            balance_error = str(exc)
+    else:
+        balance_error = aomi.get("hint") or aomi.get("error") or "Aomi wallet is provisioning."
+    return {
+        "agent": "fib-ohlc",
+        "agent_type": "fib_ohlc",
+        "agent_wallet": pubkey,
+        "wallet_provider": "aomi",
+        "sol_balance": sol,
+        "balance_error": balance_error,
+        "cluster": SOLANA_CLUSTER,
+        "execution": "aomi agent chat + assigned agent wallet",
+        "provisioning": bool(aomi.get("provisioning")),
+        "status": aomi.get("status"),
+        "need_device_oauth": aomi.get("need_device_oauth"),
+        "hint": aomi.get("hint"),
+    }
+
+
 @app.get("/fib-ohlc/mode")
 def fib_ohlc_mode(auth_wallet: str = Depends(require_wallet_session)) -> dict[str, Any]:
     from fib_ohlc_strategy import live_enabled_for

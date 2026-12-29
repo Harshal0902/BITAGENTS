@@ -102,6 +102,15 @@ async function call<T>(
   return data as T;
 }
 
+export type FibAgentWallet = {
+  agent_wallet?: string | null;
+  sol_balance?: number | null;
+  balance_error?: string | null;
+  cluster?: string;
+  provisioning?: boolean;
+  hint?: string | null;
+};
+
 export type FibMode = {
   wallet: string;
   live: boolean;
@@ -123,4 +132,5 @@ export const fibOhlcApi = {
     call<FibBacktestResult>("/backtest", { method: "POST", body, token }),
   book: (token: string) => call<FibBook>("/book", { token }),
   mode: (token: string) => call<FibMode>("/mode", { token }),
+  wallet: (token: string) => call<FibAgentWallet>("/wallet", { token }),
 };
